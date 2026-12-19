@@ -115,6 +115,10 @@ python -m pytest
   every highlight with a title, the text and your notes. Click a highlight to
   open its notes. Mark one “In contents” to list it in the contents under its
   chapter. Highlight colour and showing notes on hover are in Options.
+- Footnotes: hover the words a footnote marker belongs to and they light up;
+  click to jump to the note, and click the note's own number to jump back.
+  Options can also show the note when hovering. Markers come from the
+  document's links, or from small raised numbers and symbols.
 - EPUB books are laid out into A5-sized pages at an 11 pt font size
   (`pdfviewer/document.py`).
 - Password-protected PDFs ask for the password when opened.

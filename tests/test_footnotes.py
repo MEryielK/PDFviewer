@@ -1,0 +1,129 @@
+import zipfile
+
+import pymupdf
+import pytest
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+
+from pdfviewer.document import Document
+
+BODY = '<p style="font-size:11pt">{}</p>'
+NOTE = '<p style="font-size:8pt">{}</p>'
+
+
+@pytest.fixture
+def notes_pdf(tmp_path):
+    pdf = pymupdf.open()
+    first = pdf.new_page()
+    first.insert_htmlbox(pymupdf.Rect(72, 72, 520, 300), "".join([
+        BODY.format("The fox ran away<sup>1</sup> from the dog. It was fast.<sup>2</sup> Then it slept."),
+        BODY.format("Another paragraph ends here.<sup>3</sup>"),
+        BODY.format("The last one ends on the hill<sup>4</sup>"),
+    ]))
+    first.insert_htmlbox(pymupdf.Rect(72, 700, 520, 800), "".join([
+        NOTE.format("<sup>1</sup> Away means far."),
+        NOTE.format("2. Fast as wind."),
+        NOTE.format("<sup>3</sup> The end."),
+    ]))
+    second = pdf.new_page()
+    second.insert_htmlbox(pymupdf.Rect(72, 72, 520, 200), BODY.format("Linked, see this<sup>5</sup> and more words after it."))
+    second.insert_htmlbox(pymupdf.Rect(72, 700, 520, 800), NOTE.format("<sup>4</sup> The hill is green."))
+    third = pdf.new_page()
+    third.insert_htmlbox(pymupdf.Rect(72, 300, 520, 400), BODY.format("Five: a note the link points to."))
+    path = str(tmp_path / "notes.pdf")
+    pdf.save(path)
+    pdf = pymupdf.open(path)
+    [five] = [ref for ref in Document(path).footnotes(1)["refs"] if ref["mark"] == "5"]
+    pdf[1].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(five["box"]), "page": 2, "to": pymupdf.Point(72, 300)})
+    pdf.saveIncr()
+    return path
+
+
+def words_in(document, page, boxes):
+    return [w[4] for w in document.words(page) if any(
+        b[0] - 1 <= (w[0] + w[2]) / 2 <= b[2] + 1 and b[1] - 1 <= (w[1] + w[3]) / 2 <= b[3] + 1 for b in boxes
+    )]
+
+
+def test_what_each_marker_is_about(notes_pdf):
+    document = Document(notes_pdf)
+    refs = {ref["mark"]: ref for ref in document.footnotes(0)["refs"]}
+    assert words_in(document, 0, refs["1"]["region"]) == ["away1"]  # mid-paragraph, no full stop: a word
+    assert words_in(document, 0, refs["2"]["region"]) == ["It", "was", "fast.2"]  # after a full stop: the sentence
+    assert words_in(document, 0, refs["3"]["region"]) == ["Another", "paragraph", "ends", "here.3"]  # the paragraph
+    assert words_in(document, 0, refs["4"]["region"])[0] == "The"  # unsure: the paragraph
+    notes = {note["mark"]: note["text"] for note in document.footnotes(0)["notes"]}
+    assert notes == {"1": "Away means far.", "2": "Fast as wind.", "3": "The end."}
+
+
+def test_finding_notes_and_marks(notes_pdf):
+    document = Document(notes_pdf)
+    refs = {ref["mark"]: ref for ref in document.footnotes(0)["refs"]}
+    assert document.note_for(0, refs["1"])[::2] == (0, "Away means far.")
+    assert document.note_for(0, refs["4"])[::2] == (1, "The hill is green.")  # on a later page
+    assert document.note_for(0, refs["4"], pages=0) is None
+    [five] = document.footnotes(1)["refs"]
+    assert five["target"] == (2, 300) and document.note_for(1, five)[::2] == (2, "Five: a note the link points to.")
+    [hill] = document.footnotes(1)["notes"]
+    page, boxes = document.ref_for(1, hill)  # back from a note to its mark
+    assert page == 0 and refs["4"]["box"] in boxes
+
+
+def at(view, page, box):
+    """Viewport position of the middle of a box on a page."""
+    x = view._origin_x() + view._page_x(page) + (box[0] + box[2]) / 2 * view.zoom
+    y = view._tops[page] + (box[1] + box[3]) / 2 * view.zoom - view.verticalScrollBar().value()
+    return QPoint(round(x), round(y))
+
+
+def test_hover_lights_and_click_jumps(window, notes_pdf):
+    window.open_file(notes_pdf)
+    view = window.view
+    start = view.position()
+    one = next(ref for ref in view.document.footnotes(0)["refs"] if ref["mark"] == "1")
+    word = at(view, 0, one["region"][0])
+    QTest.mouseMove(view.viewport(), word)
+    assert view._lit == (0, one["region"] + [one["box"]])
+    assert view.viewport().cursor().shape() == Qt.CursorShape.PointingHandCursor
+    assert view._tip(view._target_at(word)) == ""
+    window.set_setting("footnote_preview", True)
+    assert view._tip(view._target_at(word)) == "Away means far."
+
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, word)
+    [note] = [n for n in view.document.footnotes(0)["notes"] if n["mark"] == "1"]
+    assert view._flash == (0, note["area"])
+    assert view.position()[0] == 0 and abs(view.position()[1] - (note["y"] - 24)) < 2
+    # The note's own marker leads back to the text.
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at(view, 0, note["box"]))
+    assert view._flash == (0, one["region"] + [one["box"]])
+    view.back()
+    view.back()
+    assert view.position() == start
+
+
+def test_epub_notes_follow_their_links(tmp_path):
+    """EPUB notes are plain links: <sup><a href="#n1">1</a></sup> to a paragraph
+    starting with its number, which links back."""
+    body = "".join(f'<p>Paragraph {i} is about things<sup><a id="r{i}" href="#n{i}">{i}</a></sup> here.</p>' for i in (1, 2, 3))
+    body += "<p>" + "Filler text goes on. " * 300 + "</p>"
+    body += "".join(f'<p id="n{i}"><a href="#r{i}">{i}</a> Note {i} explains it.</p>' for i in (1, 2, 3))
+    path = tmp_path / "notes.epub"
+    with zipfile.ZipFile(path, "w") as epub:
+        epub.writestr("mimetype", "application/epub+zip")
+        epub.writestr("META-INF/container.xml", (
+            '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+            '<rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+        ))
+        epub.writestr("book.opf", (
+            '<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">'
+            '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>N</dc:title><dc:identifier id="id">n</dc:identifier></metadata>'
+            '<manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>'
+        ))
+        epub.writestr("c.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>c</title></head><body>{body}</body></html>')
+    document = Document(str(path))
+    refs = {ref["mark"]: ref for ref in document.footnotes(0)["refs"]}
+    last = len(document.page_sizes) - 1
+    for mark in "123":
+        page, _, text = document.note_for(0, refs[mark])
+        assert text == f"Note {mark} explains it."
+    assert any(link["target"][0] == 0 for link in document.footnotes(last)["links"])  # the way back

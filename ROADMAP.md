@@ -3,6 +3,8 @@
 Features are built in this order. Each phase builds on the ones before it, and
 each ships with its own tests and a passing Windows build.
 
+Status: all seven phases are built.
+
 1. **Foundation**
    - Settings and per-document state saved to the user's config folder. Documents
      are recognised by their content, so state follows a file that is moved or
@@ -71,8 +73,10 @@ each ships with its own tests and a passing Windows build.
      - Marker mid-paragraph, not after a full stop: the word.
      - Marker at the end of a paragraph, after a full stop: the paragraph.
      - Anything else: the paragraph.
-   - Clicking jumps to the note. Clicking the note's own marker jumps back.
-   - An option shows the note in a popup on hover instead of jumping.
+   - Clicking jumps to the note, which flashes briefly. Clicking the note's own
+     marker jumps back; so does Alt+Left.
+   - An option also shows the note in a popup on hover.
+   - Other links inside the document light up and jump the same way.
 
 Not planned unless asked: full-text search, printing, editing the file itself
 (highlights are stored by the app, not written into the PDF).

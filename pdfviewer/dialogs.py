@@ -47,6 +47,7 @@ class OptionsDialog(QDialog):
         self.tabs = QTabWidget()
         general = self.tab("General")
         self.check(general, "Show the top and bottom bars", "show_bars")
+        self.check(general, "Show a footnote when hovering the words it is about", "footnote_preview")
         bottom = self.tab("Bottom bar")
         for field, text in status_fields:
             box = QCheckBox(text)

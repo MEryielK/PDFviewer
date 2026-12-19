@@ -14,7 +14,7 @@ import math
 from collections import OrderedDict
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPixmap, QTransform
+from PySide6.QtGui import QColor, QCursor, QImage, QKeySequence, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
     QApplication,
@@ -25,9 +25,14 @@ from PySide6.QtWidgets import (
     QToolTip,
 )
 
+from .footnotes import line_boxes
+
 PAGE = QColor(255, 255, 255)
 DARK_PAGE = QColor(0, 0, 0)  # white inverted
 SELECTION = QColor(0, 120, 215, 90)
+LIT, LIT_EDGE = QColor(80, 140, 255, 40), QColor(80, 140, 255, 150)  # what a click would follow
+FLASH = QColor(255, 160, 0, 80)  # where a footnote jump landed
+FLASH_MS = 1500
 HIGHLIGHT_ALPHA = 110  # highlights are see-through, so the text stays readable
 HINT = QColor(140, 140, 140)
 
@@ -40,17 +45,6 @@ WHEEL_STEP = 40             # logical px per scroll step of the mouse wheel
 BLUR_PAD = 6               # mirrored border around a picture to blur, in blur radii
 
 
-
-
-def line_boxes(words):
-    """One box per line around `words`: [[x0, y0, x1, y1]]."""
-    boxes = {}
-    for x0, y0, x1, y1, _, block, line in words:
-        box = boxes.get((block, line))
-        boxes[(block, line)] = [x0, y0, x1, y1] if box is None else [
-            min(box[0], x0), min(box[1], y0), max(box[2], x1), max(box[3], y1)
-        ]
-    return list(boxes.values())
 
 
 class DocumentView(QAbstractScrollArea):
@@ -74,6 +68,9 @@ class DocumentView(QAbstractScrollArea):
         self.highlights = []     # the open document's highlights (see MainWindow.highlight)
         self.highlight_color = QColor(255, 213, 79, HIGHLIGHT_ALPHA)
         self.notes_on_hover = True
+        self.footnote_preview = False  # show a footnote's text on hover
+        self._lit = None         # (page, boxes) a click would follow
+        self._flash = None       # (page, boxes) a footnote jump landed on
         self.selection = None    # ((page, word index), (page, word index)), in drag order
         self._press = None       # where the left button went down, while it is down
         self._anchor = None      # the word it went down on
@@ -117,6 +114,7 @@ class DocumentView(QAbstractScrollArea):
         self._history = []
         self.highlights = []
         self.selection = None
+        self._lit = self._flash = None
         self._clear_tiles()
         self._tops = []
         self._width = self._height = 0.0
@@ -265,6 +263,73 @@ class DocumentView(QAbstractScrollArea):
                     return highlight
         return None
 
+    def _target_at(self, pos):
+        """What a click at `pos` would follow: (page, boxes to light, kind, item)
+        or None. Smallest first: a footnote's marker, a note's own marker, a
+        highlight, a link, then the words a footnote is about."""
+        index, x, y = self._point_at(pos)
+        found = self.document.footnotes(index)
+
+        def inside(box):
+            return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+        for ref in found["refs"]:
+            if inside(ref["box"]):
+                return index, ref["region"] + [ref["box"]], "ref", ref
+        for note in found["notes"]:
+            if inside(note["box"]):
+                return index, [note["box"]], "note", note
+        highlight = self._highlight_at(pos)
+        if highlight:
+            return index, None, "highlight", highlight
+        for link in found["links"]:
+            if inside(link["box"]):
+                return index, [link["box"]], "link", link
+        for ref in found["refs"]:  # smallest region first
+            if any(inside(box) for box in ref["region"]):
+                return index, ref["region"] + [ref["box"]], "ref", ref
+        return None
+
+    def _tip(self, target):
+        """Hover text for a target, or ""."""
+        if target is None:
+            return ""
+        index, _, kind, item = target
+        if kind == "highlight" and self.notes_on_hover:
+            text = f"<b>{html.escape(item['title'])}</b>" if item["title"] else ""
+            if item["notes"]:
+                text += ("<br>" if text else "") + html.escape(item["notes"]).replace("\n", "<br>")
+            return text
+        if kind == "ref" and self.footnote_preview:
+            note = self.document.note_for(index, item, pages=2)  # a short look: this runs on every move
+            return html.escape(note[2]) if note else ""
+        return ""
+
+    def _follow(self, target):
+        index, _, kind, item = target
+        if kind == "highlight":
+            self.highlight_clicked.emit(item)
+            return
+        if kind == "link":
+            page, y = item["target"]
+            self.jump(page, max(0.0, y - 24))
+            return
+        found = self.document.note_for(index, item) if kind == "ref" else self.document.ref_for(index, item)
+        if found is None:
+            what = "note" if kind == "ref" else "mark in the text"
+            QToolTip.showText(QCursor.pos(), f"No {what} {item['mark']} found", self.viewport())
+            return
+        page, boxes = found[:2]
+        self.jump(page, max(0.0, min(box[1] for box in boxes) - 24))
+        flash = self._flash = (page, boxes)
+        QTimer.singleShot(FLASH_MS, lambda: self._end_flash(flash))
+        self.viewport().update()
+
+    def _end_flash(self, flash):
+        if self._flash is flash:
+            self._flash = None
+            self.viewport().update()
+
     def mousePressEvent(self, event):
         if self.document and event.button() == Qt.MouseButton.LeftButton:
             self._press = event.position()
@@ -282,23 +347,34 @@ class DocumentView(QAbstractScrollArea):
                 self.selection = (self._anchor, end)
                 self.viewport().update()
         elif self.document:
-            highlight = self._highlight_at(pos)
-            if self.notes_on_hover and highlight and (highlight["title"] or highlight["notes"]):
-                text = f"<b>{html.escape(highlight['title'])}</b>" if highlight["title"] else ""
-                if highlight["notes"]:
-                    text += ("<br>" if text else "") + html.escape(highlight["notes"]).replace("\n", "<br>")
-                QToolTip.showText(event.globalPosition().toPoint(), text, self.viewport())
+            target = self._target_at(pos)
+            lit = target[:2] if target and target[1] else None
+            if lit != self._lit:
+                self._lit = lit
+                self.viewport().update()
+            if target:
+                self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+            else:
+                self.viewport().unsetCursor()
+            tip = self._tip(target)
+            if tip:
+                QToolTip.showText(event.globalPosition().toPoint(), tip, self.viewport())
             else:
                 QToolTip.hideText()
+
+    def leaveEvent(self, event):
+        if self._lit:
+            self._lit = None
+            self.viewport().update()
 
     def mouseReleaseEvent(self, event):
         if self._press is None or event.button() != Qt.MouseButton.LeftButton:
             return
         self._press = None
         if self.selection is None:  # a click, not a drag
-            highlight = self._highlight_at(event.position())
-            if highlight:
-                self.highlight_clicked.emit(highlight)
+            target = self._target_at(event.position())
+            if target:
+                self._follow(target)
 
     # Layout -------------------------------------------------------------------
 
@@ -420,18 +496,26 @@ class DocumentView(QAbstractScrollArea):
         self._prefetch_timer.start()
 
     def _paint_marks(self, painter, height):
-        """Highlights and the selection, over the visible pages."""
-        scale = self.zoom * self.viewport().devicePixelRatioF()
+        """Highlights, the selection and lit-up footnotes over the visible pages."""
+        dpr = self.viewport().devicePixelRatioF()
+        scale = self.zoom * dpr
         selected = self._selected_pages()
         for index, page in self._pages(0, height):
+            def rect(box):
+                x0, y0, x1, y1 = box
+                return QRectF(page.left() + x0 * scale, page.top() + y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale)
+
             boxes = [(box, self.highlight_color) for h in self.highlights for p, *box in h["rects"] if p == index]
             if index in selected:
                 boxes += [(box, SELECTION) for box in line_boxes(self._selected_words(index))]
-            for (x0, y0, x1, y1), color in boxes:
-                painter.fillRect(
-                    QRectF(page.left() + x0 * scale, page.top() + y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale),
-                    color,
-                )
+            for box, color in boxes:
+                painter.fillRect(rect(box), color)
+            for marks, fill, edge in ((self._lit, LIT, LIT_EDGE), (self._flash, FLASH, FLASH)):
+                if marks and marks[0] == index:
+                    painter.setPen(edge)
+                    painter.setBrush(fill)
+                    for box in marks[1]:  # a little bigger than the text, like a button
+                        painter.drawRoundedRect(rect(box).adjusted(-2 * dpr, -dpr, 2 * dpr, dpr), 3 * dpr, 3 * dpr)
 
     # Tiles --------------------------------------------------------------------
 

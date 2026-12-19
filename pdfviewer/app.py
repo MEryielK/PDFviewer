@@ -232,6 +232,7 @@ class MainWindow(QMainWindow):
         )
         self.view.set_highlight_color(settings["highlight_color"])
         self.view.notes_on_hover = settings["notes_on_hover"]
+        self.view.footnote_preview = settings["footnote_preview"]
         if self.notes.color != settings["highlight_color"]:
             self.notes.color = settings["highlight_color"]
             self.notes.refresh()

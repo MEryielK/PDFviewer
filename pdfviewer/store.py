@@ -21,6 +21,7 @@ DEFAULTS = {
     "highlight_color": "#ffd54f",
     "notes_on_hover": True,
     "highlights_in_contents": True,
+    "footnote_preview": False,  # show a footnote's text when hovering what it is about
 }
 
 
