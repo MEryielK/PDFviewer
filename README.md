@@ -71,7 +71,12 @@ The exe lands in `dist\PDFviewer.exe`.
 | `+`, `Ctrl+=`, `Ctrl+wheel`| Zoom in                        |
 | `-`, `Ctrl+-`, `Ctrl+wheel`| Zoom out                       |
 | `=`, `Ctrl+0`              | Fit page to window width       |
+| `t`                        | Show or hide the contents      |
+| `Alt+←`, `Backspace`       | Back to where you were         |
+| `b`                        | Show or hide the bars          |
 | `F11`                      | Full screen                    |
+| `Ctrl+K`                   | Controls: change any key       |
+| `Ctrl+,`                   | Options                        |
 | `Ctrl+W`, `Ctrl+Q`         | Quit                           |
 
 The mouse wheel scrolls; `Shift+wheel` scrolls sideways. On macOS, `Ctrl` in
@@ -88,6 +93,11 @@ python -m pytest
 
 ## Notes
 
+- Each document reopens where you left off, at the same zoom. Settings and
+  this per-document state are kept in your user config folder.
+- The contents panel uses the document's own table of contents. Without one,
+  chapters are guessed from heading sizes. Click a star to add a chapter to
+  the Favourites at the top.
 - EPUB books are laid out into A5-sized pages at an 11 pt font size
   (`pdfviewer/document.py`).
 - Password-protected PDFs ask for the password when opened.

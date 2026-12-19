@@ -15,8 +15,10 @@ from PySide6.QtWidgets import (
     QToolBar,
 )
 
+from .chapters import HeadingDetector
 from .dialogs import ControlsDialog, OptionsDialog, native
 from .document import Document, PasswordRequired
+from .panels import ContentsPanel
 from .store import DocumentState, Settings
 from .view import DocumentView
 
@@ -39,6 +41,8 @@ ACTIONS = [
     ("zoom_in", "Zoom in", ["+", "Ctrl++", "Ctrl+="]),
     ("zoom_out", "Zoom out", ["-", "Ctrl+-"]),
     ("fit_width", "Fit page to window width", ["=", "Ctrl+0"]),
+    ("contents", "Contents", ["T"]),
+    ("back", "Back to where you were", ["Alt+Left", "Backspace"]),
     ("fullscreen", "Full screen", ["F11"]),
     ("toggle_bars", "Show or hide the top and bottom bars", ["B"]),
     ("controls", "Controls (keys)", ["Ctrl+K"]),
@@ -47,7 +51,7 @@ ACTIONS = [
 ]
 
 # The top bar: action id and its short button text.
-TOP_BAR = [("open", "Open"), ("controls", "Controls"), ("options", "Options")]
+TOP_BAR = [("open", "Open"), ("contents", "Contents"), ("controls", "Controls"), ("options", "Options")]
 
 
 class MainWindow(QMainWindow):
@@ -55,9 +59,15 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.document = None
         self.state = None  # DocumentState of the open document
+        self.entries = []  # chapters: (level, title, page, y)
+        self.detector = None  # finds chapters when the document has no outline
+        self.detect_timer = QTimer(self, interval=0, timeout=self._detect_step)
         self.settings = Settings()
         self.view = DocumentView(self)
         self.setCentralWidget(self.view)
+        self.contents = ContentsPanel(self)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.contents)
+        self.contents.hide()
         self.setWindowTitle(APP_NAME)
         self.setAcceptDrops(True)
         self.actions = {}
@@ -89,6 +99,8 @@ class MainWindow(QMainWindow):
             "zoom_in": view.zoom_in,
             "zoom_out": view.zoom_out,
             "fit_width": view.fit_to_width,
+            "contents": lambda: self.contents.setVisible(not self.contents.isVisible()),
+            "back": view.back,
             "fullscreen": self.toggle_fullscreen,
             "toggle_bars": lambda: self.set_setting("show_bars", not self.settings["show_bars"]),
             "controls": lambda: ControlsDialog(self, ACTIONS).exec(),
@@ -147,6 +159,39 @@ class MainWindow(QMainWindow):
         if previous:
             previous.close()
         self.setWindowTitle(os.path.basename(path))
+        self._load_chapters()
+
+    def _load_chapters(self):
+        self.detect_timer.stop()
+        self.detector = None
+        self.entries = self.document.toc()
+        self.contents.set_status("")
+        if not self.entries and "detected_chapters" in self.state:
+            self.entries = [tuple(entry) for entry in self.state["detected_chapters"]]
+            self._chapters_found()
+        elif not self.entries:
+            self.detector = HeadingDetector(self.document)
+            self.detect_timer.start()
+        self.contents.refresh()
+
+    def _detect_step(self):
+        if not self.detector.step():
+            self.contents.set_status(f"Finding chapters… {self.detector.progress:.0%}")
+            return
+        self.detect_timer.stop()
+        self.entries = self.detector.result()
+        self.detector = None
+        self.state["detected_chapters"] = self.entries
+        self.state.save()
+        self._chapters_found()
+        self.contents.refresh()
+
+    def _chapters_found(self):
+        """Say that detected chapters are a guess, or that there are none."""
+        self.contents.set_status(
+            "This document has no table of contents; these chapters were found from heading sizes."
+            if self.entries else "No chapters found."
+        )
 
     def _save_state(self):
         if self.state is not None:
@@ -185,6 +230,7 @@ class MainWindow(QMainWindow):
         return urls[0].toLocalFile() if urls and urls[0].isLocalFile() else None
 
     def closeEvent(self, event):
+        self.detect_timer.stop()
         self._save_state()
         self.view.set_document(None)
         if self.document:

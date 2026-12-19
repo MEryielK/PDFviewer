@@ -36,6 +36,7 @@ class DocumentView(QAbstractScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         self.document = None
+        self._history = []       # positions to go back to, latest last
         self.zoom = 1.0          # logical px per point
         self.fit_width = True    # keep the page fitted to the window width on resize
 
@@ -58,6 +59,7 @@ class DocumentView(QAbstractScrollArea):
     def set_document(self, document):
         self.document = document
         self.fit_width = True
+        self._history = []
         self._clear_tiles()
         self._tops = []
         self._width = self._height = 0.0
@@ -129,6 +131,15 @@ class DocumentView(QAbstractScrollArea):
     def go_to(self, index, y=0):
         """Scroll so that point y (points) of page `index` is at the top of the window."""
         self.verticalScrollBar().setValue(round(self._tops[index] + y * self.zoom))
+
+    def jump(self, index, y=0):
+        """go_to, remembering where we were so back() can return."""
+        self._history = self._history[-49:] + [self.position()]
+        self.go_to(index, y)
+
+    def back(self):
+        if self._history:
+            self.go_to(*self._history.pop())
 
     def current_page(self):
         """Index of the page at the centre of the window."""

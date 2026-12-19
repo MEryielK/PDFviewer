@@ -53,6 +53,26 @@ class Document:
         # Convert once here so painting is a plain copy rather than a conversion.
         return pix.x, pix.y, image.convertToFormat(QImage.Format.Format_RGB32)
 
+    def toc(self):
+        """The document's own outline: [(level, title, page index, y in points)]."""
+        entries = []
+        for level, title, page, dest in self._doc.get_toc(simple=False):
+            if 1 <= page <= self._doc.page_count:
+                to = dest.get("to") if dest.get("kind") == pymupdf.LINK_GOTO else None
+                entries.append((level, title.strip(), page - 1, max(0.0, to.y) if to else 0.0))
+        return entries
+
+    def lines(self, index):
+        """Text lines of a page: [(text, font size, top y in points)]."""
+        flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
+        lines = []
+        for block in self._doc[index].get_text("dict", flags=flags)["blocks"]:
+            for line in block.get("lines", []):
+                text = "".join(span["text"] for span in line["spans"]).strip()
+                if text:
+                    lines.append((text, max(span["size"] for span in line["spans"]), line["bbox"][1]))
+        return lines
+
     def close(self):
         self._display_lists.clear()
         self._doc.close()
