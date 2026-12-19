@@ -26,8 +26,11 @@ without a file and open one with `Ctrl+O`, or drop a file onto the window.
 GitHub builds `PDFviewer.exe` whenever the code changes: open the repository's
 **Actions** tab, pick the latest **Windows exe** run, and download
 **PDFviewer-windows** under *Artifacts* (a zip with the exe inside; kept for 90
-days). Pushing a version tag also publishes the exe as a release, with a
-permanent download link:
+days).
+
+For a permanent download link, publish a release: on GitHub open **Releases** →
+**Draft a new release**, type a new tag such as `v0.1.0`, and publish. The exe
+is attached to it a few minutes later. Pushing a tag does the same:
 
 ```bash
 git tag v0.1.0
