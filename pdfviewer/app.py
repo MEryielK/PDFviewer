@@ -3,7 +3,7 @@
 import os
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -124,4 +124,15 @@ def main():
     files = app.arguments()[1:]
     if files:
         window.open_file(files[0])
+    if os.environ.get("PDFVIEWER_SMOKE_TEST"):
+        QTimer.singleShot(0, lambda: _smoke_test(window))
     return app.exec()
+
+
+def _smoke_test(window):
+    """Quit with 0 if the opened file renders: lets CI check the packaged exe works."""
+    try:
+        ok = not window.document.render(0, 1, (0, 0, 72, 72))[2].isNull()
+    except Exception:
+        ok = False
+    QApplication.exit(0 if ok else 1)

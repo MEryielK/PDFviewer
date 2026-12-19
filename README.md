@@ -21,6 +21,39 @@ pdfviewer path/to/file.pdf
 `python -m pdfviewer path/to/file.pdf` works too. You can also start it
 without a file and open one with `Ctrl+O`, or drop a file onto the window.
 
+## Windows app
+
+GitHub builds `PDFviewer.exe` whenever the code changes: open the repository's
+**Actions** tab, pick the latest **Windows exe** run, and download
+**PDFviewer-windows** under *Artifacts* (a zip with the exe inside; kept for 90
+days). Pushing a version tag also publishes the exe as a release, with a
+permanent download link:
+
+```bash
+git tag v0.1.0
+```
+```bash
+git push origin v0.1.0
+```
+
+The exe is a single file with nothing to install; it unpacks itself on each
+start, which takes a second or two. To open PDFs with it from Explorer,
+right-click one, choose *Open with* → *Choose another app*, and pick the exe.
+
+The exe is not code-signed, so the first time Windows says it protected your
+PC: choose *More info*, then *Run anyway*.
+
+To build it yourself on Windows:
+
+```bash
+pip install . pyinstaller
+```
+```bash
+pyinstaller pdfviewer.spec
+```
+
+The exe lands in `dist\PDFviewer.exe`.
+
 ## Keys
 
 | Keys                       | Action                         |
