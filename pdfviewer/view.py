@@ -319,7 +319,10 @@ class DocumentView(QAbstractScrollArea):
             what = "note" if kind == "ref" else "mark in the text"
             QToolTip.showText(QCursor.pos(), f"No {what} {item['mark']} found", self.viewport())
             return
-        page, boxes = found[:2]
+        self.flash(*found[:2])
+
+    def flash(self, page, boxes):
+        """Jump to boxes on a page and light them up for a moment."""
         self.jump(page, max(0.0, min(box[1] for box in boxes) - 24))
         flash = self._flash = (page, boxes)
         QTimer.singleShot(FLASH_MS, lambda: self._end_flash(flash))

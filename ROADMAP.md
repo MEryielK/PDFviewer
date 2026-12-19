@@ -77,6 +77,9 @@ Status: all eight phases are built.
      marker jumps back; so does Alt+Left.
    - An option also shows the note in a popup on hover.
    - Other links inside the document light up and jump the same way.
+   - A Footnotes panel lists every footnote like the notes: number, page, the
+     words it is about and the note. It stacks under the contents or the notes,
+     and a button swaps between them.
 
 8. **Discord Rich Presence**
    - Off by default. When on, Discord shows the document title, page, chapter

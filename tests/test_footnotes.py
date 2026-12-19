@@ -187,3 +187,35 @@ def test_several_notes_in_one_block(tmp_path):
     notes = {note["mark"]: note["text"] for note in document.footnotes(0)["notes"]}
     assert notes["4"] == "Kubie, Neurotic Distortion, 1961." and notes["5"] == "Kubie, p. 141."
     assert notes["3"].startswith("Faulkner") and "Kubie" not in notes["3"]
+
+
+def test_footnotes_panel(window, notes_pdf, files):
+    from PySide6.QtWidgets import QLabel, QPushButton
+
+    from conftest import app, press
+
+    def search():
+        while panel.search_timer.isActive():
+            app.processEvents()
+
+    window.open_file(notes_pdf)
+    panel = window.footnotes
+    assert window.dockWidgetArea(panel) == Qt.DockWidgetArea.LeftDockWidgetArea  # under the contents
+    press(window.view, Qt.Key.Key_F)
+    assert panel.isVisible()
+    search()
+    assert [ref["mark"] for page, ref in panel.found] == ["1", "2", "3", "4", "5"]
+    texts = [label.text() for label in panel.scroll.widget().findChildren(QLabel)]
+    for text in ("Footnote 1", "away1", "It was fast.2", "Away means far.", "The hill is green.", "Five: a note the link points to."):
+        assert text in texts
+    [five] = [button for button in panel.scroll.widget().findChildren(QPushButton) if button.text() == "Page 2"]
+    five.click()
+    assert window.view._flash[0] == 1 and window.view.position()[0] == 1
+
+    panel.swap.click()  # under the notes now, and it stays there
+    assert window.dockWidgetArea(panel) == Qt.DockWidgetArea.RightDockWidgetArea
+    assert panel.isVisible() and window.settings["footnotes_under"] == "notes"
+
+    window.open_file(str(files / "mixed.pdf"))  # a new document is looked through again
+    search()
+    assert panel.status.text() == "No footnotes found."

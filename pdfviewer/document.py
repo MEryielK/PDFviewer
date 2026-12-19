@@ -117,6 +117,13 @@ class Document:
             found = self._footnotes[index] = footnotes.analyse(self._doc[index], self.body_size())
         return found
 
+    def text_in(self, index, boxes):
+        """The words of page `index` whose middles lie in `boxes`."""
+        return " ".join(
+            word[4] for word in self.words(index)
+            if any(x0 <= (word[0] + word[2]) / 2 <= x1 and y0 <= (word[1] + word[3]) / 2 <= y1 for x0, y0, x1, y1 in boxes)
+        )
+
     def body_size(self):
         """The most common text size, from about 20 pages across the document."""
         if self._body_size is None:

@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from .chapters import HeadingDetector, chapter_at
 from .dialogs import ControlsDialog, OptionsDialog, native
 from .document import Document, PasswordRequired
-from .panels import ContentsPanel, NotesPanel, highlight_target
+from .panels import ContentsPanel, FootnotesPanel, NotesPanel, highlight_target
 from .presence import COVER_HOURS, Presence
 from .store import DocumentState, Settings
 from .view import DocumentView
@@ -48,6 +48,7 @@ ACTIONS = [
     ("fit_width", "Fit page to window width", ["=", "Ctrl+0"]),
     ("contents", "Contents", ["T"]),
     ("notes", "Notes", ["N"]),
+    ("footnotes", "Footnotes", ["F"]),
     ("highlight", "Highlight the selected text", ["Ctrl+H"]),
     ("copy", "Copy the selected text", ["Ctrl+C"]),
     ("back", "Back to where you were", ["Alt+Left", "Backspace"]),
@@ -140,6 +141,7 @@ TOP_BAR = [
     ("open", "Open"),
     ("contents", "Contents"),
     ("notes", "Notes"),
+    ("footnotes", "Footnotes"),
     ("dark_mode", "Dark mode"),
     ("controls", "Controls"),
     ("options", "Options"),
@@ -163,6 +165,9 @@ class MainWindow(QMainWindow):
         self.notes = NotesPanel(self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.notes)
         self.notes.hide()
+        self.footnotes = FootnotesPanel(self)
+        self.footnotes.hide()
+        self.footnotes.place()
         self.view.highlight_clicked.connect(self.notes.show_highlight)
         self._create_bottom_bar()
         self.setWindowTitle(APP_NAME)
@@ -199,6 +204,7 @@ class MainWindow(QMainWindow):
             "contents": lambda: self.contents.setVisible(not self.contents.isVisible()),
             "pause_timer": self.toggle_timer,
             "notes": lambda: self.notes.setVisible(not self.notes.isVisible()),
+            "footnotes": lambda: self.footnotes.setVisible(not self.footnotes.isVisible()),
             "highlight": self.highlight,
             "copy": lambda: view.selection and QApplication.clipboard().setText(view.selected_text()),
             "back": view.back,
@@ -415,6 +421,7 @@ class MainWindow(QMainWindow):
         self.view.restore(self.state.get("position"), self.state.get("zoom"))
         self.view.highlights = self.state.setdefault("highlights", [])
         self.notes.refresh()
+        self.footnotes.reset()
         if previous:
             previous.close()
         self.setWindowTitle(os.path.basename(path))
@@ -497,6 +504,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.detect_timer.stop()
+        self.footnotes.search_timer.stop()
         self.ticker.stop()
         QApplication.instance().removeEventFilter(self)
         self._save_state()

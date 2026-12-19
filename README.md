@@ -73,6 +73,7 @@ The exe lands in `dist\PDFviewer.exe`.
 | `=`, `Ctrl+0`              | Fit page to window width       |
 | `t`                        | Show or hide the contents      |
 | `n`                        | Show or hide the notes         |
+| `f`                        | Show or hide the footnotes     |
 | `Ctrl+H`                   | Highlight the selected text    |
 | `Ctrl+C`                   | Copy the selected text         |
 | `Alt+←`, `Backspace`       | Back to where you were         |
@@ -122,6 +123,9 @@ python -m pytest
   Options can also show the note when hovering. Markers come from the
   document's links, from small raised numbers and symbols, from italic one-
   or two-digit numbers, or from smaller ones stuck to a word ("pleasure.11").
+  The Footnotes panel (`f`) lists every footnote with its page, the words it
+  is about and its note. It sits under the contents or under the notes; the
+  ⇄ button swaps.
 - Discord: Options, Discord shows what you are reading on your Discord
   profile (off by default; needs the Discord app running). Choose which
   details it shows. The cover picture is the top of the first page, uploaded

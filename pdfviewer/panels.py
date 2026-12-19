@@ -1,4 +1,6 @@
-"""Side panels: the table of contents, and the notes on highlights."""
+"""Side panels: the table of contents, the notes on highlights, and the footnotes."""
+
+import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont
@@ -15,6 +17,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -22,6 +25,8 @@ from PySide6.QtWidgets import (
 )
 
 STAR, NO_STAR = "★", "☆"
+FOOTNOTE_COLOR = "#508cff"  # the blue footnotes light up in on the page
+EXCERPT = 160  # characters of the words a footnote is about
 STAR_COLOR, NO_STAR_COLOR = QColor("#e0a800"), QColor("#9a9a9a")
 TARGET = Qt.ItemDataRole.UserRole  # (page, y) an item jumps to
 KEY = Qt.ItemDataRole.UserRole + 1  # favourite key of a chapter item
@@ -261,3 +266,150 @@ class NotesPanel(QDockWidget):
         frame, title = self.entries[id(highlight)]
         QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(frame))  # once laid out
         title.setFocus()
+
+
+class FootnotesPanel(QDockWidget):
+    """Every footnote in the document, laid out like the notes: its number and
+    page, the words it is about, and the note in smaller text. It sits under
+    the contents or under the notes; a button swaps."""
+
+    def __init__(self, window):
+        super().__init__("Footnotes", window)
+        self.window = window
+        self.page = 0  # next page to look through
+        self.found = []  # (page, ref) in document order
+        self.setObjectName("footnotes")
+        self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable)
+        self.search_timer = QTimer(self, interval=0, timeout=self.search_step)
+        self.status = QLabel()
+        self.swap = QToolButton(text="⇄")
+        self.swap.setAutoRaise(True)
+        self.swap.clicked.connect(self.move_over)
+        top = QHBoxLayout()
+        top.setContentsMargins(6, 2, 2, 0)
+        top.addWidget(self.status, 1)
+        top.addWidget(self.swap)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # entries wrap instead
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(top)
+        layout.addWidget(self.scroll)
+        self.setWidget(box)
+        self.visibilityChanged.connect(self.shown)
+
+    def above(self):
+        """The panel this one sits under."""
+        return self.window.notes if self.window.settings["footnotes_under"] == "notes" else self.window.contents
+
+    def place(self):
+        """Stack the panel under the contents or under the notes, as set."""
+        window, above = self.window, self.above()
+        shown = self.isVisible()
+        window.addDockWidget(window.dockWidgetArea(above), self)
+        window.splitDockWidget(above, self, Qt.Orientation.Vertical)
+        self.setVisible(shown)
+        QTimer.singleShot(0, self.fit)  # once the docks are laid out
+        self.swap.setToolTip("Move under the " + ("contents" if above is window.notes else "notes"))
+
+    def shown(self, shown):
+        if shown:
+            self.search()
+            QTimer.singleShot(0, self.fit)
+
+    def fit(self):
+        """Share the side evenly with the panel above, if that left this one squashed."""
+        window, above = self.window, self.above()
+        if above.isVisible() and self.isVisible() and self.height() < window.height() // 3:
+            half = window.height() // 2
+            window.resizeDocks([above, self], [half, half], Qt.Orientation.Vertical)
+
+    def move_over(self):
+        side = self.window.settings["footnotes_under"]
+        self.window.set_setting("footnotes_under", "contents" if side == "notes" else "notes")
+        self.place()
+
+    def reset(self):
+        """Forget the last document's footnotes; look again once shown."""
+        self.search_timer.stop()
+        self.page, self.found = 0, []
+        self.status.clear()
+        self.scroll.setWidget(QWidget())
+        if self.isVisible():
+            self.search()
+
+    def search(self):
+        document = self.window.document
+        if document and self.page < len(document.page_sizes) and not self.search_timer.isActive():
+            self.search_timer.start()
+
+    def search_step(self, seconds=0.03):
+        """Look through pages for about `seconds`, so the window stays responsive."""
+        document = self.window.document
+        end = time.monotonic() + seconds
+        while self.page < len(document.page_sizes) and time.monotonic() < end:
+            refs = sorted(document.footnotes(self.page)["refs"], key=lambda ref: (ref["box"][1], ref["box"][0]))
+            self.found += [(self.page, ref) for ref in refs]
+            self.page += 1
+        if self.page < len(document.page_sizes):
+            self.status.setText(f"Finding footnotes… {self.page / len(document.page_sizes):.0%}")
+            return
+        self.search_timer.stop()
+        self.refresh()
+
+    def refresh(self):
+        document = self.window.document
+        self.status.setText(f"{len(self.found)} footnotes" if self.found else "No footnotes found.")
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        # shortcut: notes are matched all at once here (about 1 s for 90 footnotes); go page by page if books with thousands stall.
+        for page, ref in self.found:
+            layout.addWidget(self.entry(document, page, ref))
+        layout.addStretch()
+        self.scroll.setWidget(box)
+        # The side gets as wide as an entry needs, so nothing is cut off.
+        self.scroll.setMinimumWidth(box.minimumSizeHint().width() + self.scroll.verticalScrollBar().sizeHint().width())
+
+    def entry(self, document, page, ref):
+        frame = QFrame()
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
+        frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        layout = QVBoxLayout(frame)
+        title = QLabel(f"Footnote {ref['mark']}")
+        font = QFont(title.font())
+        font.setBold(True)
+        title.setFont(font)
+        go = QPushButton(f"Page {page + 1}")
+        go.setToolTip("Go to the footnote's mark in the text")
+        go.clicked.connect(lambda: self.jump(page, ref))
+        row = QHBoxLayout()
+        row.addWidget(title)
+        row.addStretch()
+        row.addWidget(go)
+        about = document.text_in(page, ref["region"])
+        if len(about) > EXCERPT:
+            about = "…" + about[-EXCERPT:].split(" ", 1)[-1]  # the end, where the mark is
+        quote = QLabel(about)
+        quote.setWordWrap(True)
+        quote.setMinimumWidth(60)  # a wrapping label asks to be wide; let it wrap in a narrow panel
+        quote.setStyleSheet(f"border-style: solid; border-color: {FOOTNOTE_COLOR}; border-width: 0 0 0 3px; padding-left: 6px;")
+        note = document.note_for(page, ref)
+        text = QLabel(note[2] if note else "Its note was not found.")
+        text.setWordWrap(True)
+        text.setMinimumWidth(60)
+        text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        font = QFont(text.font())
+        font.setPointSizeF(font.pointSizeF() * 0.9)
+        font.setItalic(note is None)
+        text.setFont(font)
+        layout.addLayout(row)
+        layout.addWidget(quote)
+        layout.addWidget(text)
+        return frame
+
+    def jump(self, page, ref):
+        self.window.view.flash(page, ref["region"] + [ref["box"]])
+        self.window.view.setFocus()
