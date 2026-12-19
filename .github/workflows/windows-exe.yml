@@ -5,13 +5,15 @@ name: Windows exe
 
 on:
   push:
+    # Listing tags alone would make GitHub skip branch pushes, so list both.
+    branches: ["**"]
+    tags: ["v*"]
     paths:
       - "pdfviewer/**"
       - "tests/**"
       - "pdfviewer.spec"
       - "pyproject.toml"
       - ".github/workflows/windows-exe.yml"
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
