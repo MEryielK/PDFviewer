@@ -2,7 +2,7 @@
 
 import os
 import re
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 
 import pymupdf
 from PySide6.QtCore import QBuffer, QIODevice
@@ -53,6 +53,7 @@ class Document:
         self._pictures = {}  # page index -> rects of its pictures, for smart dark mode
         self._words = {}  # page index -> its words, for selecting text
         self._footnotes = {}  # page index -> footnotes.analyse() of it
+        self._body_size = None
 
     def render(self, index, scale, clip, dark=None):
         """Render the part of page `index` inside `clip` (x0, y0, x1, y1 in points)
@@ -113,8 +114,18 @@ class Document:
     def footnotes(self, index):
         found = self._footnotes.get(index)
         if found is None:
-            found = self._footnotes[index] = footnotes.analyse(self._doc[index])
+            found = self._footnotes[index] = footnotes.analyse(self._doc[index], self.body_size())
         return found
+
+    def body_size(self):
+        """The most common text size, from about 20 pages across the document."""
+        if self._body_size is None:
+            sizes = Counter()
+            for index in range(0, len(self.page_sizes), max(1, len(self.page_sizes) // 20)):
+                for text, size, _ in self.lines(index):
+                    sizes[round(size, 1)] += len(text)
+            self._body_size = sizes.most_common(1)[0][0] if sizes else 0
+        return self._body_size
 
     def note_for(self, index, ref, pages=None):
         """(page, boxes, text) of the note a marker on page `index` points to, or

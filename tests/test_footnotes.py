@@ -143,3 +143,47 @@ def test_italic_numbers_are_markers(tmp_path):
     assert words_in(document, 0, refs["12"]["region"]) == ["away12"]
     assert words_in(document, 0, refs["3"]["region"]) == ["It", "was", "fast.3"]
     assert document.footnotes(0)["notes"] == []
+
+
+def test_smaller_numbers_stuck_to_a_word(tmp_path):
+    """Like books converted by calibre: "pleasure.11" with a slightly smaller
+    11 on the line itself, and its note "11Ibid., p. 66." in small print."""
+    small = '<span style="font-size:9pt">{}</span>'
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_htmlbox(pymupdf.Rect(72, 72, 520, 400), "".join([
+        BODY.format("Repetition is a source of pleasure." + small.format("11")),
+        BODY.format("It costs " + small.format("12") + " dollars, and H" + small.format("2") + "O is water"
+                    + small.format("123") + ", in the year 1990."),
+    ]))
+    page.insert_htmlbox(pymupdf.Rect(72, 700, 520, 800), "".join([
+        NOTE.format("11<i>Ibid.</i>, p. 66."),
+        NOTE.format("3rd edition, 1990."),
+    ]))
+    pdf.save(tmp_path / "stuck.pdf")
+    document = Document(str(tmp_path / "stuck.pdf"))
+    found = document.footnotes(0)
+    refs = {ref["mark"]: ref for ref in found["refs"]}
+    # "12" has a space before it and "123" is too long; a "2" on the line in H2O looks just like a marker.
+    assert set(refs) == {"11", "2"}
+    assert words_in(document, 0, refs["11"]["region"])[-1] == "pleasure.11"
+    assert [(note["mark"], note["text"]) for note in found["notes"]] == [("11", "Ibid., p. 66.")]
+    page, _, text = document.note_for(0, refs["11"])
+    assert text == "Ibid., p. 66."
+    assert found["notes"][0]["box"][2] - found["notes"][0]["box"][0] < 12  # only the "11" of "11Ibid.,"
+
+
+def test_several_notes_in_one_block(tmp_path):
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_htmlbox(pymupdf.Rect(72, 72, 520, 200), BODY.format("One<sup>3</sup> two<sup>4</sup> three<sup>5</sup> words here. " + "More body text. " * 20))
+    # One paragraph of small print, a line break before each note.
+    page.insert_htmlbox(pymupdf.Rect(72, 700, 300, 800), NOTE.format(
+        "3 Faulkner, Light in August, 1932, the Modern Library edition with a long title<br>"
+        "4 Kubie, Neurotic Distortion, 1961.<br>5 Kubie, p. 141."
+    ))
+    pdf.save(tmp_path / "block.pdf")
+    document = Document(str(tmp_path / "block.pdf"))
+    notes = {note["mark"]: note["text"] for note in document.footnotes(0)["notes"]}
+    assert notes["4"] == "Kubie, Neurotic Distortion, 1961." and notes["5"] == "Kubie, p. 141."
+    assert notes["3"].startswith("Faulkner") and "Kubie" not in notes["3"]
