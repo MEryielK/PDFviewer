@@ -1,4 +1,4 @@
-"""The main window: just the page view, driven by the keyboard."""
+"""The main window: the page view, driven by named actions."""
 
 import os
 import sys
@@ -15,46 +15,76 @@ from PySide6.QtWidgets import (
 )
 
 from .document import Document, PasswordRequired
+from .store import DocumentState, Settings
 from .view import DocumentView
 
 APP_NAME = "PDFviewer"
 KEY_STEP = 60  # logical px per j/k/h/l press
 FILE_FILTER = "Documents (*.pdf *.epub);;All files (*)"
 
+# Every command: id, label, default keys. The keyboard, the top bar and the
+# Controls dialog all go through these; users override keys per id.
+ACTIONS = [
+    ("open", "Open file", ["Ctrl+O", "O"]),
+    ("scroll_down", "Scroll down", ["J", "Down"]),
+    ("scroll_up", "Scroll up", ["K", "Up"]),
+    ("scroll_right", "Scroll right", ["L", "Right"]),
+    ("scroll_left", "Scroll left", ["H", "Left"]),
+    ("next_screen", "Next screen", ["Space", "PgDown"]),
+    ("previous_screen", "Previous screen", ["Shift+Space", "PgUp"]),
+    ("start", "Start of document", ["G", "Home"]),
+    ("end", "End of document", ["Shift+G", "End"]),
+    ("zoom_in", "Zoom in", ["+", "Ctrl++", "Ctrl+="]),
+    ("zoom_out", "Zoom out", ["-", "Ctrl+-"]),
+    ("fit_width", "Fit page to window width", ["=", "Ctrl+0"]),
+    ("fullscreen", "Full screen", ["F11"]),
+    ("quit", "Quit", ["Ctrl+Q", "Ctrl+W"]),
+]
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.document = None
+        self.state = None  # DocumentState of the open document
+        self.settings = Settings()
         self.view = DocumentView(self)
         self.setCentralWidget(self.view)
         self.setWindowTitle(APP_NAME)
         self.setAcceptDrops(True)
-        self._bind_keys()
+        self.actions = {}
+        self._create_actions()
 
-    def _bind_keys(self):
+    def _create_actions(self):
         view = self.view
-        bindings = [
-            (["Ctrl+O", "O"], self.open_dialog),
-            (["J", "Down"], lambda: view.scroll_by(0, KEY_STEP)),
-            (["K", "Up"], lambda: view.scroll_by(0, -KEY_STEP)),
-            (["L", "Right"], lambda: view.scroll_by(KEY_STEP, 0)),
-            (["H", "Left"], lambda: view.scroll_by(-KEY_STEP, 0)),
-            (["Space", "PgDown"], lambda: view.scroll_screens(1)),
-            (["Shift+Space", "PgUp"], lambda: view.scroll_screens(-1)),
-            (["G", "Home"], view.go_to_start),
-            (["Shift+G", "End"], view.go_to_end),
-            (["+", "Ctrl++", "Ctrl+="], view.zoom_in),
-            (["-", "Ctrl+-"], view.zoom_out),
-            (["=", "Ctrl+0"], view.fit_to_width),
-            (["F11"], self.toggle_fullscreen),
-            (["Ctrl+Q", "Ctrl+W"], self.close),
-        ]
-        for keys, slot in bindings:
-            action = QAction(self)
-            action.setShortcuts([QKeySequence(key) for key in keys])
-            action.triggered.connect(slot)
+        slots = {
+            "open": self.open_dialog,
+            "scroll_down": lambda: view.scroll_by(0, KEY_STEP),
+            "scroll_up": lambda: view.scroll_by(0, -KEY_STEP),
+            "scroll_right": lambda: view.scroll_by(KEY_STEP, 0),
+            "scroll_left": lambda: view.scroll_by(-KEY_STEP, 0),
+            "next_screen": lambda: view.scroll_screens(1),
+            "previous_screen": lambda: view.scroll_screens(-1),
+            "start": view.go_to_start,
+            "end": view.go_to_end,
+            "zoom_in": view.zoom_in,
+            "zoom_out": view.zoom_out,
+            "fit_width": view.fit_to_width,
+            "fullscreen": self.toggle_fullscreen,
+            "quit": self.close,
+        }
+        for name, label, _ in ACTIONS:
+            action = QAction(label, self)
+            action.triggered.connect(slots[name])
             self.addAction(action)
+            self.actions[name] = action
+        self.apply_keys()
+
+    def apply_keys(self):
+        """Give every action its keys: the user's own, or the defaults."""
+        own = self.settings["keys"]
+        for name, _, defaults in ACTIONS:
+            self.actions[name].setShortcuts([QKeySequence(key) for key in own.get(name, defaults)])
 
     def open_dialog(self):
         folder = os.path.dirname(self.document.path) if self.document else ""
@@ -70,11 +100,20 @@ class MainWindow(QMainWindow):
             return
         if document is None:  # password prompt cancelled
             return
+        self._save_state()
         previous, self.document = self.document, document
+        self.state = DocumentState(path)
         self.view.set_document(document)
+        self.view.restore(self.state.get("position"), self.state.get("zoom"))
         if previous:
             previous.close()
         self.setWindowTitle(os.path.basename(path))
+
+    def _save_state(self):
+        if self.state is not None:
+            self.state["position"] = self.view.position()
+            self.state["zoom"] = None if self.view.fit_width else self.view.zoom
+            self.state.save()
 
     def _load(self, path):
         password = None
@@ -107,6 +146,7 @@ class MainWindow(QMainWindow):
         return urls[0].toLocalFile() if urls and urls[0].isLocalFile() else None
 
     def closeEvent(self, event):
+        self._save_state()
         self.view.set_document(None)
         if self.document:
             self.document.close()

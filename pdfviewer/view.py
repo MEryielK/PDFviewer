@@ -113,6 +113,23 @@ class DocumentView(QAbstractScrollArea):
         self._show_point(point, pos)
         self.viewport().update()
 
+    def position(self):
+        """[page, y in points] at the top of the window, for saving."""
+        index, _, y = self._point_at(QPointF(0, 0))
+        return [index, round(y, 1)]
+
+    def restore(self, position, zoom):
+        """Return to a saved position and zoom (None zoom: fit width)."""
+        if zoom:
+            self.fit_width = False
+            self.set_zoom(zoom)
+        if position and 0 <= position[0] < len(self._tops):
+            self.go_to(*position)
+
+    def go_to(self, index, y=0):
+        """Scroll so that point y (points) of page `index` is at the top of the window."""
+        self.verticalScrollBar().setValue(round(self._tops[index] + y * self.zoom))
+
     def current_page(self):
         """Index of the page at the centre of the window."""
         return self._page_at(self.verticalScrollBar().value() + self.viewport().height() / 2)
