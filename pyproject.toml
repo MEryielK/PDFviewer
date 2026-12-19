@@ -15,3 +15,6 @@ pdfviewer = "pdfviewer.app:main"
 
 [tool.setuptools]
 packages = ["pdfviewer"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

@@ -13,7 +13,7 @@ import math
 from collections import OrderedDict
 
 from PySide6.QtCore import QPointF, QRect, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QKeySequence, QPainter
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QFrame
 
 BACKGROUND = QColor(60, 60, 60)
@@ -22,7 +22,7 @@ HINT = QColor(140, 140, 140)
 
 GAP = 10                    # logical px between pages and around the strip
 TILE = 512                  # device px
-CACHE_BYTES = 256 << 20     # memory for rendered tiles
+CACHE_BYTES = 256 << 20     # memory for rendered tiles, at least
 MIN_ZOOM, MAX_ZOOM = 0.1, 10.0
 ZOOM_STEP = 1.2
 WHEEL_STEP = 40             # logical px per scroll step of the mouse wheel
@@ -67,9 +67,7 @@ class DocumentView(QAbstractScrollArea):
         else:
             self._update_scrollbars()
         self.verticalScrollBar().setValue(0)
-        # Pages share a centre line; when some page is wider than the window,
-        # start centred so the fitted page is fully visible.
-        self.horizontalScrollBar().setValue(self.horizontalScrollBar().maximum() // 2)
+        self._center_horizontally()
         self.viewport().update()
 
     def scroll_by(self, dx, dy):
@@ -101,6 +99,7 @@ class DocumentView(QAbstractScrollArea):
         if self.document:
             self.fit_width = True
             self.set_zoom(self._fit_zoom(self.current_page()))
+            self._center_horizontally()
 
     def set_zoom(self, zoom, pos=None):
         """Change the zoom, keeping the document point under `pos` (viewport
@@ -144,6 +143,11 @@ class DocumentView(QAbstractScrollArea):
     def _fit_zoom(self, index):
         available = max(1, self.viewport().width() - 2 * GAP)
         return available / self.document.page_sizes[index][0]
+
+    def _center_horizontally(self):
+        # Pages share a centre line: when some page is wider than the window,
+        # centring the view is what makes the fitted page fully visible.
+        self.horizontalScrollBar().setValue(self.horizontalScrollBar().maximum() // 2)
 
     def _origin_x(self):
         """Logical x of the strip's left edge in viewport coordinates."""
@@ -205,7 +209,9 @@ class DocumentView(QAbstractScrollArea):
             painter.drawText(
                 self.viewport().rect(),
                 Qt.AlignmentFlag.AlignCenter,
-                "Ctrl+O to open a file, or drop one here",
+                # NativeText says ⌘O on macOS, where Qt maps Ctrl to the Command key.
+                QKeySequence("Ctrl+O").toString(QKeySequence.SequenceFormat.NativeText)
+                + " to open a file, or drop one here",
             )
             return
 
@@ -272,10 +278,19 @@ class DocumentView(QAbstractScrollArea):
         tile = self.document.render(index, scale, clip)
         self._tiles[key] = tile
         self._tile_bytes += tile[2].sizeInBytes()
-        while self._tile_bytes > CACHE_BYTES and len(self._tiles) > 1:
+        budget = self._cache_budget()
+        while self._tile_bytes > budget and len(self._tiles) > 1:
             _, old = self._tiles.popitem(last=False)
             self._tile_bytes -= old[2].sizeInBytes()
         return tile
+
+    def _cache_budget(self):
+        # Room for three screens of 4-byte pixels (the window and one above and
+        # below it), doubled for tiles that stick out past them, so prefetching
+        # never evicts what it just rendered.
+        dpr = self.viewport().devicePixelRatioF()
+        size = self.viewport().size()
+        return max(CACHE_BYTES, 3 * 2 * 4 * size.width() * size.height() * dpr * dpr)
 
     def _sync_scale(self):
         """Drop the cached tiles if the zoom or the screen's pixel ratio changed."""
@@ -293,14 +308,8 @@ class DocumentView(QAbstractScrollArea):
         come back for the next one, so input is never blocked for long."""
         if not self.document:
             return
-        size = self.viewport().size()
-        dpr = self.viewport().devicePixelRatioF()
-        # Three screens of tiles (with slack for partly covered tiles) must fit
-        # in the cache, or prefetching would evict what it just rendered.
-        if 3 * size.width() * size.height() * dpr * dpr * 4 * 2 > CACHE_BYTES:
-            return
         self._sync_scale()
-        height = size.height()
+        height = self.viewport().height()
         for y0, y1 in ((height, 2 * height), (-height, 0)):
             for index, tx, ty, _ in self._tiles_in(y0, y1):
                 if (index, tx, ty) not in self._tiles:

@@ -12,19 +12,14 @@ engine sioyek uses; the window is [Qt](https://www.qt.io) (through PySide6).
 Needs Python 3.9 or newer.
 
 ```bash
-pip install -r requirements.txt
-python -m pdfviewer path/to/file.pdf
-```
-
-Or install it as a `pdfviewer` command:
-
-```bash
 pip install .
-pdfviewer path/to/book.epub
+```
+```bash
+pdfviewer path/to/file.pdf
 ```
 
-You can also start it without a file and open one with `Ctrl+O`, or drop a
-file onto the window.
+`python -m pdfviewer path/to/file.pdf` works too. You can also start it
+without a file and open one with `Ctrl+O`, or drop a file onto the window.
 
 ## Keys
 
@@ -35,7 +30,7 @@ file onto the window.
 | `h` / `l`, `←` / `→`       | Scroll left / right            |
 | `Space`, `PgDn`            | Next screen                    |
 | `Shift+Space`, `PgUp`      | Previous screen                |
-| `gg`, `Home`               | Start of document              |
+| `g`, `Home`                | Start of document              |
 | `G`, `End`                 | End of document                |
 | `+`, `Ctrl+=`, `Ctrl+wheel`| Zoom in                        |
 | `-`, `Ctrl+-`, `Ctrl+wheel`| Zoom out                       |
@@ -43,7 +38,17 @@ file onto the window.
 | `F11`                      | Full screen                    |
 | `Ctrl+W`, `Ctrl+Q`         | Quit                           |
 
-The mouse wheel scrolls; `Shift+wheel` scrolls sideways.
+The mouse wheel scrolls; `Shift+wheel` scrolls sideways. On macOS, `Ctrl` in
+these keys is the `⌘` key.
+
+## Tests
+
+```bash
+pip install pytest
+```
+```bash
+python -m pytest
+```
 
 ## Notes
 

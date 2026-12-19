@@ -42,7 +42,7 @@ class MainWindow(QMainWindow):
             (["H", "Left"], lambda: view.scroll_by(-KEY_STEP, 0)),
             (["Space", "PgDown"], lambda: view.scroll_screens(1)),
             (["Shift+Space", "PgUp"], lambda: view.scroll_screens(-1)),
-            (["G, G", "Home"], view.go_to_start),
+            (["G", "Home"], view.go_to_start),
             (["Shift+G", "End"], view.go_to_end),
             (["+", "Ctrl++", "Ctrl+="], view.zoom_in),
             (["-", "Ctrl+-"], view.zoom_out),
@@ -82,8 +82,9 @@ class MainWindow(QMainWindow):
             try:
                 return Document(path, password)
             except PasswordRequired:
+                label = "Password:" if password is None else "Wrong password, try again:"
                 password, ok = QInputDialog.getText(
-                    self, APP_NAME, "Password:", QLineEdit.EchoMode.Password
+                    self, APP_NAME, label, QLineEdit.EchoMode.Password
                 )
                 if not ok:
                     return None
