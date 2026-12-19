@@ -60,11 +60,33 @@ class HeadingDetector:
         ]
 
 
+# shortcut: English words only; add other languages' words if users read those books.
+PART_WORDS = ("part ", "book ", "volume ")
+
+
 def chapter_level(entries):
     """The level that holds the chapters: the top one with more than one entry
-    (a lone top entry is usually the book's own title)."""
+    (a lone top entry is usually the book's own title), going one deeper past
+    "Part One"-style levels."""
     counts = Counter(level for level, *_ in entries)
-    for level in sorted(counts):
-        if counts[level] > 1:
+    levels = sorted(counts)
+    for index, level in enumerate(levels):
+        titles = [title.lower() for depth, title, *_ in entries if depth == level]
+        parts = sum(title.startswith(PART_WORDS) for title in titles)
+        if counts[level] > 1 and not (parts * 2 > len(titles) and index + 1 < len(levels)):
             return level
-    return min(counts, default=1)
+    return levels[-1] if levels else 1
+
+
+def chapter_at(entries, page, pages):
+    """(title, first page, page after its last) of the chapter holding `page`,
+    or None before the first chapter. Parts above chapter level also end one."""
+    level = chapter_level(entries)
+    # Stable sort by page keeps outline order, so a chapter wins over its part on a shared page.
+    starts = sorted(((start, title) for depth, title, start, _ in entries if depth <= level), key=lambda s: s[0])
+    current = [(start, title) for start, title in starts if start <= page]
+    if not current:
+        return None
+    start, title = current[-1]
+    end = next((later for later, _ in starts if later > start), pages)
+    return title, start, end

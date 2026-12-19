@@ -10,6 +10,8 @@ from PySide6.QtCore import QStandardPaths
 DEFAULTS = {
     "keys": {},  # action id -> list of key sequences, only for actions the user changed
     "show_bars": True,
+    "status_fields": ["current_page", "pages", "chapter", "to_next_chapter"],
+    "show_timer": True,
 }
 
 

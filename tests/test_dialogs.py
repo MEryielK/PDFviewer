@@ -5,7 +5,7 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 
 from conftest import app, press
-from pdfviewer.app import ACTIONS
+from pdfviewer.app import ACTIONS, STATUS_FIELDS
 from pdfviewer.dialogs import ControlsDialog, OptionsDialog
 
 
@@ -45,7 +45,7 @@ def test_bars_toggle_and_are_remembered(window):
     press(window.view, Qt.Key.Key_B)
     assert not window.top_bar.isVisible()
     assert window.settings["show_bars"] is False
-    OptionsDialog(window).set("show_bars", True)
+    OptionsDialog(window, STATUS_FIELDS).set("show_bars", True)
     assert window.top_bar.isVisible()
 
 

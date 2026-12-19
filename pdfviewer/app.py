@@ -2,20 +2,24 @@
 
 import os
 import sys
+import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QInputDialog,
+    QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QStyle,
     QToolBar,
+    QToolButton,
 )
 
-from .chapters import HeadingDetector
+from .chapters import HeadingDetector, chapter_at
 from .dialogs import ControlsDialog, OptionsDialog, native
 from .document import Document, PasswordRequired
 from .panels import ContentsPanel
@@ -43,12 +47,66 @@ ACTIONS = [
     ("fit_width", "Fit page to window width", ["=", "Ctrl+0"]),
     ("contents", "Contents", ["T"]),
     ("back", "Back to where you were", ["Alt+Left", "Backspace"]),
+    ("pause_timer", "Pause or resume the reading timer", ["P"]),
     ("fullscreen", "Full screen", ["F11"]),
     ("toggle_bars", "Show or hide the top and bottom bars", ["B"]),
     ("controls", "Controls (keys)", ["Ctrl+K"]),
     ("options", "Options", ["Ctrl+,"]),
     ("quit", "Quit", ["Ctrl+Q", "Ctrl+W"]),
 ]
+
+# Bottom bar fields: id and the name shown in Options.
+STATUS_FIELDS = [
+    ("current_page", "Current page"),
+    ("pages", "Pages"),
+    ("pages_left", "Pages left"),
+    ("chapter", "Chapter"),
+    ("chapter_pages", "Pages in chapter"),
+    ("chapter_page", "Current page in chapter"),
+    ("to_next_chapter", "Pages to next chapter"),
+]
+IDLE_SECONDS = 5 * 60  # the reading timer stops after this long without input
+INPUT_EVENTS = {QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride, QEvent.Type.MouseButtonPress, QEvent.Type.Wheel}
+clock = time.monotonic  # tests replace it to move time forward
+
+
+def plural(count, word):
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def status_parts(fields, page, pages, chapter):
+    """Bottom bar texts for the enabled `fields`; page counts from 0 and
+    `chapter` is chapter_at()'s answer."""
+    on = set(fields)
+    parts = []
+    if {"current_page", "pages"} <= on:
+        parts.append(f"Page {page + 1} / {pages}")
+    elif "current_page" in on:
+        parts.append(f"Page {page + 1}")
+    elif "pages" in on:
+        parts.append(plural(pages, "page"))
+    if "pages_left" in on:
+        parts.append(plural(pages - page - 1, "page") + " left")
+    if chapter:
+        title, start, end = chapter
+        if "chapter" in on:
+            parts.append(title)
+        if {"chapter_page", "chapter_pages"} <= on:
+            parts.append(f"{page - start + 1} / {end - start} in chapter")
+        elif "chapter_page" in on:
+            parts.append(f"Page {page - start + 1} of chapter")
+        elif "chapter_pages" in on:
+            parts.append(plural(end - start, "page") + " in chapter")
+        if "to_next_chapter" in on:
+            parts.append(plural(end - page, "page") + (" to next chapter" if end < pages else " to the end"))
+    return parts
+
+
+def duration(seconds):
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+
 
 # The top bar: action id and its short button text.
 TOP_BAR = [("open", "Open"), ("contents", "Contents"), ("controls", "Controls"), ("options", "Options")]
@@ -68,6 +126,7 @@ class MainWindow(QMainWindow):
         self.contents = ContentsPanel(self)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.contents)
         self.contents.hide()
+        self._create_bottom_bar()
         self.setWindowTitle(APP_NAME)
         self.setAcceptDrops(True)
         self.actions = {}
@@ -100,11 +159,12 @@ class MainWindow(QMainWindow):
             "zoom_out": view.zoom_out,
             "fit_width": view.fit_to_width,
             "contents": lambda: self.contents.setVisible(not self.contents.isVisible()),
+            "pause_timer": self.toggle_timer,
             "back": view.back,
             "fullscreen": self.toggle_fullscreen,
             "toggle_bars": lambda: self.set_setting("show_bars", not self.settings["show_bars"]),
             "controls": lambda: ControlsDialog(self, ACTIONS).exec(),
-            "options": lambda: OptionsDialog(self).exec(),
+            "options": lambda: OptionsDialog(self, STATUS_FIELDS).exec(),
             "quit": self.close,
         }
         for name, label, _ in ACTIONS:
@@ -133,6 +193,76 @@ class MainWindow(QMainWindow):
     def apply_settings(self):
         self.apply_keys()
         self.top_bar.setVisible(self.settings["show_bars"])
+        self.statusBar().setVisible(self.settings["show_bars"])
+        self.timer_label.setVisible(self.settings["show_timer"])
+        self.timer_button.setVisible(self.settings["show_timer"])
+        self.update_status()
+
+    def _create_bottom_bar(self):
+        bar = self.statusBar()
+        bar.setSizeGripEnabled(False)
+        self.status_label = QLabel()
+        self.status_label.setContentsMargins(6, 0, 0, 0)
+        self.timer_label = QLabel()
+        self.timer_button = QToolButton()
+        self.timer_button.setAutoRaise(True)
+        self.timer_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.timer_button.clicked.connect(self.toggle_timer)
+        bar.addWidget(self.status_label, 1)
+        bar.addPermanentWidget(self.timer_label)
+        bar.addPermanentWidget(self.timer_button)
+        self.timer_running = True  # the user's pause button; idle and minimized pause too
+        self.last_input = self.last_tick = clock()
+        self.ticker = QTimer(self, interval=1000, timeout=self._tick)
+        self.ticker.start()
+        QApplication.instance().installEventFilter(self)
+        self.view.verticalScrollBar().valueChanged.connect(self.update_status)
+        self.view.verticalScrollBar().rangeChanged.connect(self.update_status)
+
+    def update_status(self):
+        if not self.document:
+            self.status_label.clear()
+            return
+        page, pages = self.view.current_page(), len(self.document.page_sizes)
+        chapter = chapter_at(self.entries, page, pages)
+        self.status_label.setText("     ·     ".join(status_parts(self.settings["status_fields"], page, pages, chapter)))
+        self._show_timer()
+
+    def reading(self):
+        """Whether the reading timer counts right now."""
+        return (
+            self.document is not None
+            and self.timer_running
+            and not self.isMinimized()
+            and clock() - self.last_input <= IDLE_SECONDS
+        )
+
+    def _tick(self):
+        now = clock()
+        if self.reading():
+            before = self.state.get("seconds", 0)
+            self.state["seconds"] = before + now - self.last_tick
+            if int(before) // 60 != int(self.state["seconds"]) // 60:  # each minute, so a crash loses little
+                self.state.save()
+        self.last_tick = now
+        self._show_timer()
+
+    def _show_timer(self):
+        seconds = self.state.get("seconds", 0) if self.state else 0
+        self.timer_label.setText(duration(seconds))
+        self.timer_label.setEnabled(self.reading())  # greyed while not counting
+        icon = QStyle.StandardPixmap.SP_MediaPause if self.timer_running else QStyle.StandardPixmap.SP_MediaPlay
+        self.timer_button.setIcon(self.style().standardIcon(icon))
+        self.timer_button.setToolTip(("Pause" if self.timer_running else "Resume") + " the reading timer")
+
+    def toggle_timer(self):
+        self.timer_running = not self.timer_running
+        self._show_timer()
+
+    def eventFilter(self, watched, event):
+        if event.type() in INPUT_EVENTS:
+            self.last_input = clock()
+        return False
 
     def createPopupMenu(self):
         return None  # no right-click menu for hiding the bars: there is a key for that
@@ -160,6 +290,9 @@ class MainWindow(QMainWindow):
             previous.close()
         self.setWindowTitle(os.path.basename(path))
         self._load_chapters()
+        self.timer_running = True
+        self.last_input = self.last_tick = clock()
+        self.update_status()
 
     def _load_chapters(self):
         self.detect_timer.stop()
@@ -185,6 +318,7 @@ class MainWindow(QMainWindow):
         self.state.save()
         self._chapters_found()
         self.contents.refresh()
+        self.update_status()
 
     def _chapters_found(self):
         """Say that detected chapters are a guess, or that there are none."""
@@ -231,6 +365,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.detect_timer.stop()
+        self.ticker.stop()
+        QApplication.instance().removeEventFilter(self)
         self._save_state()
         self.view.set_document(None)
         if self.document:

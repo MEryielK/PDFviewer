@@ -60,3 +60,6 @@ def test_chapter_level_skips_a_lone_book_title():
     assert chapter_level([(1, "Book", 0, 0), (2, "One", 1, 0), (2, "Two", 5, 0)]) == 2
     assert chapter_level([(1, "One", 0, 0), (1, "Two", 5, 0), (2, "Sub", 6, 0)]) == 1
     assert chapter_level([]) == 1
+    parts = [(1, "Part One", 0, 0), (2, "Chapter 1", 0, 0), (1, "Part Two", 5, 0), (2, "Chapter 2", 5, 0)]
+    assert chapter_level(parts) == 2
+    assert chapter_level([(1, "Part One", 0, 0), (1, "Part Two", 5, 0)]) == 1

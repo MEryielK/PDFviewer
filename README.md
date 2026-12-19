@@ -74,6 +74,7 @@ The exe lands in `dist\PDFviewer.exe`.
 | `t`                        | Show or hide the contents      |
 | `Alt+←`, `Backspace`       | Back to where you were         |
 | `b`                        | Show or hide the bars          |
+| `p`                        | Pause or resume reading timer  |
 | `F11`                      | Full screen                    |
 | `Ctrl+K`                   | Controls: change any key       |
 | `Ctrl+,`                   | Options                        |
@@ -98,6 +99,9 @@ python -m pytest
 - The contents panel uses the document's own table of contents. Without one,
   chapters are guessed from heading sizes. Click a star to add a chapter to
   the Favourites at the top.
+- The bottom bar shows the page, chapter and a reading timer per document.
+  Choose its fields in Options. The timer stops while the window is minimized
+  or after 5 minutes without input, and `p` pauses it.
 - EPUB books are laid out into A5-sized pages at an 11 pt font size
   (`pdfviewer/document.py`).
 - Password-protected PDFs ask for the password when opened.

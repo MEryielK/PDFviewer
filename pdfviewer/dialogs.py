@@ -35,13 +35,20 @@ def native(keys):
 
 
 class OptionsDialog(QDialog):
-    def __init__(self, window):
+    def __init__(self, window, status_fields):
         super().__init__(window)
         self.window = window
         self.setWindowTitle("Options")
         self.tabs = QTabWidget()
         general = self.tab("General")
         self.check(general, "Show the top and bottom bars", "show_bars")
+        bottom = self.tab("Bottom bar")
+        for field, text in status_fields:
+            box = QCheckBox(text)
+            box.setChecked(field in window.settings["status_fields"])
+            box.toggled.connect(lambda on, field=field: self.set_field(field, on))
+            bottom.addRow(box)
+        self.check(bottom, "Reading timer", "show_timer")
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
@@ -63,6 +70,10 @@ class OptionsDialog(QDialog):
 
     def set(self, key, value):
         self.window.set_setting(key, value)
+
+    def set_field(self, field, on):
+        fields = [name for name in self.window.settings["status_fields"] if name != field]
+        self.set("status_fields", fields + [field] if on else fields)
 
 
 class ControlsDialog(QDialog):
