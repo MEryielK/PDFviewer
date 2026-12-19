@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdfviewer"
+version = "0.1.0"
+description = "A minimal PDF and EPUB viewer"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["PySide6>=6.5", "PyMuPDF>=1.24.3"]
+
+[project.gui-scripts]
+pdfviewer = "pdfviewer.app:main"
+
+[tool.setuptools]
+packages = ["pdfviewer"]

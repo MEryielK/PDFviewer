@@ -1,0 +1,69 @@
+"""Opening documents and rendering their pages with MuPDF (via PyMuPDF)."""
+
+from collections import OrderedDict
+
+import pymupdf
+from PySide6.QtGui import QImage
+
+# Reflowable formats such as EPUB have no page size of their own: MuPDF lays
+# them out into pages of this size (A5, in points) at this font size.
+REFLOW_WIDTH = 420
+REFLOW_HEIGHT = 595
+REFLOW_FONT_SIZE = 11
+
+# Parsed pages kept around so re-rendering a page (new tile, new zoom) is cheap.
+DISPLAY_LIST_CACHE = 32
+
+
+class PasswordRequired(Exception):
+    """The document is encrypted and the password was missing or wrong."""
+
+
+class Document:
+    def __init__(self, path, password=None):
+        doc = pymupdf.open(path)
+        try:
+            if doc.needs_pass and not doc.authenticate(password or ""):
+                raise PasswordRequired(path)
+            if doc.is_reflowable:
+                doc.layout(width=REFLOW_WIDTH, height=REFLOW_HEIGHT, fontsize=REFLOW_FONT_SIZE)
+            if doc.page_count == 0:
+                raise ValueError("the document has no pages")
+            # Page sizes in points, after rotation.
+            self.page_sizes = [(page.rect.width, page.rect.height) for page in doc]
+        except Exception:
+            doc.close()
+            raise
+        self.path = path
+        self._doc = doc
+        self._display_lists = OrderedDict()
+
+    def render(self, index, scale, clip):
+        """Render the part of page `index` inside `clip` (x0, y0, x1, y1 in points)
+        at `scale` pixels per point.
+
+        Returns (x, y, image): the image and its offset in pixels from the
+        page's top-left corner.
+        """
+        pix = self._display_list(index).get_pixmap(
+            matrix=pymupdf.Matrix(scale, scale), alpha=False, clip=pymupdf.Rect(clip)
+        )
+        samples = pix.samples  # keep the buffer alive while QImage reads it
+        image = QImage(samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888)
+        # Convert once here so painting is a plain copy rather than a conversion.
+        return pix.x, pix.y, image.convertToFormat(QImage.Format.Format_RGB32)
+
+    def close(self):
+        self._display_lists.clear()
+        self._doc.close()
+
+    def _display_list(self, index):
+        display_list = self._display_lists.get(index)
+        if display_list is None:
+            display_list = self._doc[index].get_displaylist()
+            self._display_lists[index] = display_list
+            if len(self._display_lists) > DISPLAY_LIST_CACHE:
+                self._display_lists.popitem(last=False)
+        else:
+            self._display_lists.move_to_end(index)
+        return display_list

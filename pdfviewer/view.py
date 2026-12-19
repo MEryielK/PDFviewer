@@ -1,0 +1,309 @@
+"""The page view: every page in one continuous vertical strip.
+
+Pages are rendered in square tiles of device pixels, so memory use depends on
+the window size, not on the zoom level. Tiles just outside the window are
+rendered ahead of time while the app is idle, so scrolling stays smooth.
+
+Coordinates: "logical" pixels are Qt widget pixels; "device" pixels are real
+screen pixels (logical * devicePixelRatio); page sizes are in points.
+"""
+
+import bisect
+import math
+from collections import OrderedDict
+
+from PySide6.QtCore import QPointF, QRect, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QFrame
+
+BACKGROUND = QColor(60, 60, 60)
+PAGE = QColor(255, 255, 255)
+HINT = QColor(140, 140, 140)
+
+GAP = 10                    # logical px between pages and around the strip
+TILE = 512                  # device px
+CACHE_BYTES = 256 << 20     # memory for rendered tiles
+MIN_ZOOM, MAX_ZOOM = 0.1, 10.0
+ZOOM_STEP = 1.2
+WHEEL_STEP = 40             # logical px per scroll step of the mouse wheel
+
+
+class DocumentView(QAbstractScrollArea):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        self.document = None
+        self.zoom = 1.0          # logical px per point
+        self.fit_width = True    # keep the page fitted to the window width on resize
+
+        self._tops = []          # logical y of each page's top edge in the strip
+        self._width = 0.0        # logical size of the strip, gaps included
+        self._height = 0.0
+        self._max_page_width = 0.0
+
+        self._tiles = OrderedDict()   # (page, tx, ty) -> (x, y, QImage), least recent first
+        self._tile_bytes = 0
+        self._tile_scale = None       # device px per point the cached tiles were made at
+
+        self._prefetch_timer = QTimer(self)
+        self._prefetch_timer.setSingleShot(True)
+        self._prefetch_timer.setInterval(0)
+        self._prefetch_timer.timeout.connect(self._prefetch)
+
+    # Public API ---------------------------------------------------------------
+
+    def set_document(self, document):
+        self.document = document
+        self.fit_width = True
+        self._clear_tiles()
+        self._tops = []
+        self._width = self._height = 0.0
+        if document:
+            self._max_page_width = max(w for w, _ in document.page_sizes)
+            self._layout(self._fit_zoom(0))
+        else:
+            self._update_scrollbars()
+        self.verticalScrollBar().setValue(0)
+        # Pages share a centre line; when some page is wider than the window,
+        # start centred so the fitted page is fully visible.
+        self.horizontalScrollBar().setValue(self.horizontalScrollBar().maximum() // 2)
+        self.viewport().update()
+
+    def scroll_by(self, dx, dy):
+        h, v = self.horizontalScrollBar(), self.verticalScrollBar()
+        h.setValue(h.value() + round(dx))
+        v.setValue(v.value() + round(dy))
+
+    def scroll_screens(self, count):
+        """Scroll by `count` window heights, keeping a little overlap."""
+        self.scroll_by(0, count * self.viewport().height() * 0.9)
+
+    def go_to_start(self):
+        self.verticalScrollBar().setValue(0)
+
+    def go_to_end(self):
+        self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
+
+    def zoom_in(self):
+        self.zoom_by(ZOOM_STEP)
+
+    def zoom_out(self):
+        self.zoom_by(1 / ZOOM_STEP)
+
+    def zoom_by(self, factor, pos=None):
+        self.fit_width = False
+        self.set_zoom(self.zoom * factor, pos)
+
+    def fit_to_width(self):
+        if self.document:
+            self.fit_width = True
+            self.set_zoom(self._fit_zoom(self.current_page()))
+
+    def set_zoom(self, zoom, pos=None):
+        """Change the zoom, keeping the document point under `pos` (viewport
+        coordinates, default: the centre) where it is."""
+        if not self.document:
+            return
+        if pos is None:
+            pos = QPointF(self.viewport().width() / 2, self.viewport().height() / 2)
+        point = self._point_at(pos)
+        self._layout(zoom)
+        self._show_point(point, pos)
+        self.viewport().update()
+
+    def current_page(self):
+        """Index of the page at the centre of the window."""
+        return self._page_at(self.verticalScrollBar().value() + self.viewport().height() / 2)
+
+    # Layout -------------------------------------------------------------------
+
+    def _layout(self, zoom):
+        self.zoom = min(max(zoom, MIN_ZOOM), MAX_ZOOM)
+        self._tops = []
+        y = GAP
+        for _, h in self.document.page_sizes:
+            self._tops.append(y)
+            y += h * self.zoom + GAP
+        self._height = y
+        self._width = self._max_page_width * self.zoom + 2 * GAP
+        self._update_scrollbars()
+
+    def _update_scrollbars(self):
+        size = self.viewport().size()
+        for bar, content, visible in (
+            (self.verticalScrollBar(), self._height, size.height()),
+            (self.horizontalScrollBar(), self._width, size.width()),
+        ):
+            bar.setRange(0, max(0, math.ceil(content - visible)))
+            bar.setPageStep(visible)
+            bar.setSingleStep(WHEEL_STEP)
+
+    def _fit_zoom(self, index):
+        available = max(1, self.viewport().width() - 2 * GAP)
+        return available / self.document.page_sizes[index][0]
+
+    def _origin_x(self):
+        """Logical x of the strip's left edge in viewport coordinates."""
+        free = self.viewport().width() - self._width
+        return free / 2 if free > 0 else -self.horizontalScrollBar().value()
+
+    def _page_x(self, index):
+        """Logical x of a page's left edge within the strip (pages are centred)."""
+        return (self._width - self.document.page_sizes[index][0] * self.zoom) / 2
+
+    def _page_at(self, y):
+        """Index of the page at strip y (a gap counts as the page above it)."""
+        return max(0, bisect.bisect_right(self._tops, y) - 1)
+
+    def _point_at(self, pos):
+        """The document point (page, x, y in points) at a viewport position."""
+        y = self.verticalScrollBar().value() + pos.y()
+        index = self._page_at(y)
+        x = pos.x() - self._origin_x() - self._page_x(index)
+        return index, x / self.zoom, (y - self._tops[index]) / self.zoom
+
+    def _show_point(self, point, pos):
+        """Scroll so that a document point lands at a viewport position."""
+        index, x, y = point
+        self.verticalScrollBar().setValue(round(self._tops[index] + y * self.zoom - pos.y()))
+        self.horizontalScrollBar().setValue(round(self._page_x(index) + x * self.zoom - pos.x()))
+
+    # Events -------------------------------------------------------------------
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.document:
+            zoom = self._fit_zoom(self.current_page()) if self.fit_width else self.zoom
+            self.set_zoom(zoom, QPointF(self.viewport().width() / 2, 0))
+        else:
+            self._update_scrollbars()
+
+    def wheelEvent(self, event):
+        modifiers = event.modifiers()
+        delta = event.angleDelta()
+        if self.document and modifiers & Qt.KeyboardModifier.ControlModifier:
+            steps = delta.y() / 120
+            if steps:
+                self.zoom_by(ZOOM_STEP ** steps, event.position())
+            event.accept()
+        elif modifiers & Qt.KeyboardModifier.ShiftModifier:
+            # Sideways. Some systems already turn Shift+wheel into a horizontal delta.
+            steps = (delta.x() or delta.y()) / 120
+            self.scroll_by(-steps * WHEEL_STEP * QApplication.wheelScrollLines(), 0)
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self.viewport())
+        painter.fillRect(self.viewport().rect(), BACKGROUND)
+        if not self.document:
+            painter.setPen(HINT)
+            painter.drawText(
+                self.viewport().rect(),
+                Qt.AlignmentFlag.AlignCenter,
+                "Ctrl+O to open a file, or drop one here",
+            )
+            return
+
+        self._sync_scale()
+        dpr = self.viewport().devicePixelRatioF()
+        painter.scale(1 / dpr, 1 / dpr)  # draw in device pixels: tiles map 1:1, no blur
+        height = self.viewport().height()
+        for _, rect in self._pages(0, height):
+            painter.fillRect(rect, PAGE)
+        for index, tx, ty, rect in self._tiles_in(0, height):
+            x, y, image = self._tile(index, tx, ty)
+            painter.drawImage(rect.left() + x, rect.top() + y, image)
+        painter.end()
+        self._prefetch_timer.start()
+
+    # Tiles --------------------------------------------------------------------
+
+    def _pages(self, y0, y1):
+        """(index, device rect in the viewport) of each page that overlaps the
+        logical viewport rows y0..y1."""
+        dpr = self.viewport().devicePixelRatioF()
+        top = self.verticalScrollBar().value()
+        left = self._origin_x()
+        index = self._page_at(top + y0)
+        while index < len(self._tops) and self._tops[index] - top < y1:
+            w, h = self.document.page_sizes[index]
+            x = left + self._page_x(index)
+            y = self._tops[index] - top
+            if y + h * self.zoom > y0:
+                yield index, QRect(
+                    round(x * dpr), round(y * dpr),
+                    round(w * self.zoom * dpr), round(h * self.zoom * dpr),
+                )
+            index += 1
+
+    def _tiles_in(self, y0, y1):
+        """(index, tx, ty, page device rect) of each tile that overlaps the
+        logical viewport rows y0..y1."""
+        dpr = self.viewport().devicePixelRatioF()
+        area = QRect(
+            0, math.floor(y0 * dpr),
+            math.ceil(self.viewport().width() * dpr), math.ceil((y1 - y0) * dpr),
+        )
+        for index, page in self._pages(y0, y1):
+            part = page.intersected(area)
+            if part.isEmpty():
+                continue
+            for ty in range((part.top() - page.top()) // TILE, (part.bottom() - page.top()) // TILE + 1):
+                for tx in range((part.left() - page.left()) // TILE, (part.right() - page.left()) // TILE + 1):
+                    yield index, tx, ty, page
+
+    def _tile(self, index, tx, ty):
+        key = (index, tx, ty)
+        tile = self._tiles.get(key)
+        if tile is not None:
+            self._tiles.move_to_end(key)
+            return tile
+        scale = self._tile_scale
+        w, h = self.document.page_sizes[index]
+        clip = (
+            tx * TILE / scale, ty * TILE / scale,
+            min(w, (tx + 1) * TILE / scale), min(h, (ty + 1) * TILE / scale),
+        )
+        tile = self.document.render(index, scale, clip)
+        self._tiles[key] = tile
+        self._tile_bytes += tile[2].sizeInBytes()
+        while self._tile_bytes > CACHE_BYTES and len(self._tiles) > 1:
+            _, old = self._tiles.popitem(last=False)
+            self._tile_bytes -= old[2].sizeInBytes()
+        return tile
+
+    def _sync_scale(self):
+        """Drop the cached tiles if the zoom or the screen's pixel ratio changed."""
+        scale = self.zoom * self.viewport().devicePixelRatioF()
+        if scale != self._tile_scale:
+            self._clear_tiles()
+            self._tile_scale = scale
+
+    def _clear_tiles(self):
+        self._tiles.clear()
+        self._tile_bytes = 0
+
+    def _prefetch(self):
+        """Render one missing tile of the screen below or above the window, then
+        come back for the next one, so input is never blocked for long."""
+        if not self.document:
+            return
+        size = self.viewport().size()
+        dpr = self.viewport().devicePixelRatioF()
+        # Three screens of tiles (with slack for partly covered tiles) must fit
+        # in the cache, or prefetching would evict what it just rendered.
+        if 3 * size.width() * size.height() * dpr * dpr * 4 * 2 > CACHE_BYTES:
+            return
+        self._sync_scale()
+        height = size.height()
+        for y0, y1 in ((height, 2 * height), (-height, 0)):
+            for index, tx, ty, _ in self._tiles_in(y0, y1):
+                if (index, tx, ty) not in self._tiles:
+                    self._tile(index, tx, ty)
+                    self._prefetch_timer.start()
+                    return
