@@ -1,0 +1,173 @@
+"""The Options and Controls dialogs. Both change settings live: no OK button."""
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QKeySequenceEdit,
+    QLabel,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+PORTABLE = QKeySequence.SequenceFormat.PortableText
+NATIVE = QKeySequence.SequenceFormat.NativeText
+
+
+def portable(key):
+    """One spelling per key, so "ctrl+o" and "Ctrl+O" compare equal."""
+    return QKeySequence(key).toString(PORTABLE)
+
+
+def native(keys):
+    return ", ".join(QKeySequence(key).toString(NATIVE) for key in keys)
+
+
+class OptionsDialog(QDialog):
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.setWindowTitle("Options")
+        self.tabs = QTabWidget()
+        general = self.tab("General")
+        self.check(general, "Show the top and bottom bars", "show_bars")
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.tabs)
+        layout.addWidget(close)
+
+    def tab(self, title):
+        page = QWidget()
+        form = QFormLayout(page)
+        self.tabs.addTab(page, title)
+        return form
+
+    def check(self, form, text, key):
+        box = QCheckBox(text)
+        box.setChecked(self.window.settings[key])
+        box.toggled.connect(lambda on: self.set(key, on))
+        form.addRow(box)
+        return box
+
+    def set(self, key, value):
+        self.window.set_setting(key, value)
+
+
+class ControlsDialog(QDialog):
+    """Every action with its current and default keys. Select one to change its
+    keys; a key taken from another action is moved, never shared."""
+
+    def __init__(self, window, actions):
+        super().__init__(window)
+        self.window = window
+        self.actions = actions  # [(id, label, default keys)]
+        self.setWindowTitle("Controls")
+        self.resize(640, 560)
+
+        self.table = QTableWidget(len(actions), 3)
+        self.table.setHorizontalHeaderLabels(["Action", "Keys", "Default"])
+        self.table.verticalHeader().hide()
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.currentCellChanged.connect(lambda *_: self.show_editor())
+
+        self.editor = QGroupBox()
+        self.editor_layout = QVBoxLayout(self.editor)
+        self.message = QLabel()
+        self.message.setWordWrap(True)
+
+        reset_all = QPushButton("Reset all to defaults")
+        reset_all.clicked.connect(self.reset_all)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(self.reject)
+        bottom = QHBoxLayout()
+        bottom.addWidget(reset_all)
+        bottom.addStretch()
+        bottom.addWidget(close)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.table)
+        layout.addWidget(self.editor)
+        layout.addWidget(self.message)
+        layout.addLayout(bottom)
+        self.fill_table()
+        self.table.selectRow(0)
+
+    def keys(self, name):
+        defaults = next(keys for id_, _, keys in self.actions if id_ == name)
+        return [portable(key) for key in self.window.settings["keys"].get(name, defaults)]
+
+    def fill_table(self):
+        for row, (name, label, defaults) in enumerate(self.actions):
+            for column, text in enumerate((label, native(self.keys(name)), native(defaults))):
+                self.table.setItem(row, column, QTableWidgetItem(text))
+
+    def current(self):
+        return self.actions[max(0, self.table.currentRow())]
+
+    def show_editor(self):
+        while self.editor_layout.count():
+            item = self.editor_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        name, label, _ = self.current()
+        self.editor.setTitle(f"Keys for “{label}”")
+        self.edits = []
+        for key in self.keys(name) + [""]:  # the empty one adds a key
+            edit = QKeySequenceEdit(QKeySequence(key))
+            edit.setMaximumSequenceLength(1)
+            edit.setClearButtonEnabled(True)
+            edit.setToolTip("Click, then press the new key" if not key else "Click to change; ✕ removes it")
+            edit.editingFinished.connect(self.edited)
+            edit.keySequenceChanged.connect(lambda seq, e=edit: seq.isEmpty() and e.editingFinished.emit())
+            self.editor_layout.addWidget(edit)
+            self.edits.append(edit)
+        reset = QPushButton("Reset to default")
+        reset.clicked.connect(lambda: self.set_keys(name, None))
+        self.editor_layout.addWidget(reset)
+
+    def edited(self):
+        name = self.current()[0]
+        self.set_keys(name, [edit.keySequence().toString(PORTABLE) for edit in self.edits])
+
+    def set_keys(self, name, keys):
+        """Give `name` these keys (None: its defaults), taking them from other actions."""
+        settings = self.window.settings["keys"]
+        settings.pop(name, None)
+        if keys is not None:
+            settings[name] = list(dict.fromkeys(key for key in keys if key))
+        mine = set(self.keys(name))
+        moved = []
+        for other, label, _ in self.actions:
+            theirs = self.keys(other)
+            if other != name and mine & set(theirs):
+                moved += [f"{native([key])} from “{label}”" for key in theirs if key in mine]
+                settings[other] = [key for key in theirs if key not in mine]
+        for other, _, defaults in self.actions:  # an override equal to the defaults is no override
+            if settings.get(other) == [portable(key) for key in defaults]:
+                del settings[other]
+        self.message.setText("Moved " + ", ".join(moved) + "." if moved else "")
+        self.window.settings_changed()
+        self.fill_table()
+        QTimer.singleShot(0, self.show_editor)  # not now: the edit that called us is in use
+
+    def reset_all(self):
+        self.window.settings["keys"].clear()
+        self.message.setText("")
+        self.window.settings_changed()
+        self.fill_table()
+        QTimer.singleShot(0, self.show_editor)

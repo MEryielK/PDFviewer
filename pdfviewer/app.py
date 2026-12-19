@@ -12,8 +12,10 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QToolBar,
 )
 
+from .dialogs import ControlsDialog, OptionsDialog, native
 from .document import Document, PasswordRequired
 from .store import DocumentState, Settings
 from .view import DocumentView
@@ -38,8 +40,14 @@ ACTIONS = [
     ("zoom_out", "Zoom out", ["-", "Ctrl+-"]),
     ("fit_width", "Fit page to window width", ["=", "Ctrl+0"]),
     ("fullscreen", "Full screen", ["F11"]),
+    ("toggle_bars", "Show or hide the top and bottom bars", ["B"]),
+    ("controls", "Controls (keys)", ["Ctrl+K"]),
+    ("options", "Options", ["Ctrl+,"]),
     ("quit", "Quit", ["Ctrl+Q", "Ctrl+W"]),
 ]
+
+# The top bar: action id and its short button text.
+TOP_BAR = [("open", "Open"), ("controls", "Controls"), ("options", "Options")]
 
 
 class MainWindow(QMainWindow):
@@ -54,6 +62,17 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self.actions = {}
         self._create_actions()
+        self.top_bar = QToolBar("Top bar")
+        self.top_bar.setMovable(False)
+        self.top_bar.setFloatable(False)
+        for name, text in TOP_BAR:
+            self.actions[name].setIconText(text)
+            self.top_bar.addAction(self.actions[name])
+            # Keys belong to the pages: a focused button would swallow Space.
+            self.top_bar.widgetForAction(self.actions[name]).setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.addToolBar(self.top_bar)
+        self.view.setFocus()
+        self.apply_settings()
 
     def _create_actions(self):
         view = self.view
@@ -71,6 +90,9 @@ class MainWindow(QMainWindow):
             "zoom_out": view.zoom_out,
             "fit_width": view.fit_to_width,
             "fullscreen": self.toggle_fullscreen,
+            "toggle_bars": lambda: self.set_setting("show_bars", not self.settings["show_bars"]),
+            "controls": lambda: ControlsDialog(self, ACTIONS).exec(),
+            "options": lambda: OptionsDialog(self).exec(),
             "quit": self.close,
         }
         for name, label, _ in ACTIONS:
@@ -83,8 +105,25 @@ class MainWindow(QMainWindow):
     def apply_keys(self):
         """Give every action its keys: the user's own, or the defaults."""
         own = self.settings["keys"]
-        for name, _, defaults in ACTIONS:
-            self.actions[name].setShortcuts([QKeySequence(key) for key in own.get(name, defaults)])
+        for name, label, defaults in ACTIONS:
+            keys = own.get(name, defaults)
+            self.actions[name].setShortcuts([QKeySequence(key) for key in keys])
+            self.actions[name].setToolTip(f"{label} ({native(keys)})" if keys else label)
+
+    def set_setting(self, key, value):
+        self.settings[key] = value
+        self.settings_changed()
+
+    def settings_changed(self):
+        self.settings.save()
+        self.apply_settings()
+
+    def apply_settings(self):
+        self.apply_keys()
+        self.top_bar.setVisible(self.settings["show_bars"])
+
+    def createPopupMenu(self):
+        return None  # no right-click menu for hiding the bars: there is a key for that
 
     def open_dialog(self):
         folder = os.path.dirname(self.document.path) if self.document else ""

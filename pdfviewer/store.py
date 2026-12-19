@@ -9,6 +9,7 @@ from PySide6.QtCore import QStandardPaths
 
 DEFAULTS = {
     "keys": {},  # action id -> list of key sequences, only for actions the user changed
+    "show_bars": True,
 }
 
 
