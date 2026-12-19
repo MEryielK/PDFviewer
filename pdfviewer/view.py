@@ -9,10 +9,11 @@ screen pixels (logical * devicePixelRatio); page sizes are in points.
 """
 
 import bisect
+import html
 import math
 from collections import OrderedDict
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
@@ -21,10 +22,13 @@ from PySide6.QtWidgets import (
     QGraphicsBlurEffect,
     QGraphicsPixmapItem,
     QGraphicsScene,
+    QToolTip,
 )
 
 PAGE = QColor(255, 255, 255)
 DARK_PAGE = QColor(0, 0, 0)  # white inverted
+SELECTION = QColor(0, 120, 215, 90)
+HIGHLIGHT_ALPHA = 110  # highlights are see-through, so the text stays readable
 HINT = QColor(140, 140, 140)
 
 GAP = 10                    # logical px between pages and around the strip
@@ -38,10 +42,24 @@ BLUR_PAD = 6               # mirrored border around a picture to blur, in blur r
 
 
 
+def line_boxes(words):
+    """One box per line around `words`: [[x0, y0, x1, y1]]."""
+    boxes = {}
+    for x0, y0, x1, y1, _, block, line in words:
+        box = boxes.get((block, line))
+        boxes[(block, line)] = [x0, y0, x1, y1] if box is None else [
+            min(box[0], x0), min(box[1], y0), max(box[2], x1), max(box[3], y1)
+        ]
+    return list(boxes.values())
+
+
 class DocumentView(QAbstractScrollArea):
+    highlight_clicked = Signal(object)  # a highlight dict, clicked without dragging
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self.viewport().setMouseTracking(True)  # for notes shown on hover
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
@@ -53,6 +71,12 @@ class DocumentView(QAbstractScrollArea):
         self.wallpaper = None    # QImage drawn behind the pages, at the window's top-left
         self.wallpaper_opacity = 1.0
         self._wallpaper_source = None  # (path, blur) the wallpaper was made from
+        self.highlights = []     # the open document's highlights (see MainWindow.highlight)
+        self.highlight_color = QColor(255, 213, 79, HIGHLIGHT_ALPHA)
+        self.notes_on_hover = True
+        self.selection = None    # ((page, word index), (page, word index)), in drag order
+        self._press = None       # where the left button went down, while it is down
+        self._anchor = None      # the word it went down on
         self.fit_width = True    # keep the page fitted to the window width on resize
 
         self._tops = []          # logical y of each page's top edge in the strip
@@ -91,6 +115,8 @@ class DocumentView(QAbstractScrollArea):
         self.document = document
         self.fit_width = True
         self._history = []
+        self.highlights = []
+        self.selection = None
         self._clear_tiles()
         self._tops = []
         self._width = self._height = 0.0
@@ -172,9 +198,107 @@ class DocumentView(QAbstractScrollArea):
         if self._history:
             self.go_to(*self._history.pop())
 
+    def set_highlight_color(self, color):
+        self.highlight_color = QColor(color)
+        self.highlight_color.setAlpha(HIGHLIGHT_ALPHA)
+        self.viewport().update()
+
+    def clear_selection(self):
+        self.selection = None
+        self.viewport().update()
+
+    def selected_text(self):
+        """The selected words, a space between words and a line break between lines."""
+        text, last = "", None
+        for page in self._selected_pages():
+            for word in self._selected_words(page):
+                line = (page, word[5], word[6])
+                text += ("" if last is None else " " if line == last else "\n") + word[4]
+                last = line
+        return text
+
+    def selection_boxes(self):
+        """[[page, x0, y0, x1, y1]]: a box per selected line, in points."""
+        return [
+            [page] + [round(value, 2) for value in box]
+            for page in self._selected_pages()
+            for box in line_boxes(self._selected_words(page))
+        ]
+
     def current_page(self):
         """Index of the page at the centre of the window."""
         return self._page_at(self.verticalScrollBar().value() + self.viewport().height() / 2)
+
+    # Selection ----------------------------------------------------------------
+
+    def _word_at(self, pos):
+        """(page, word index) of the word nearest a viewport position, or None
+        on a page without text."""
+        index, x, y = self._point_at(pos)
+        words = self.document.words(index)
+        if not words:
+            return None
+
+        def distance(word):
+            dx = max(word[0] - x, 0, x - word[2])
+            dy = max(word[1] - y, 0, y - word[3])
+            return dy * 4 + dx  # the right line matters more than the right column
+
+        return index, min(range(len(words)), key=lambda i: distance(words[i]))
+
+    def _selected_pages(self):
+        if not self.selection:
+            return range(0)
+        start, end = sorted(self.selection)
+        return range(start[0], end[0] + 1)
+
+    def _selected_words(self, page):
+        start, end = sorted(self.selection)
+        words = self.document.words(page)
+        return words[start[1] if page == start[0] else 0 : end[1] + 1 if page == end[0] else len(words)]
+
+    def _highlight_at(self, pos):
+        index, x, y = self._point_at(pos)
+        for highlight in self.highlights:
+            for page, x0, y0, x1, y1 in highlight["rects"]:
+                if page == index and x0 <= x <= x1 and y0 <= y <= y1:
+                    return highlight
+        return None
+
+    def mousePressEvent(self, event):
+        if self.document and event.button() == Qt.MouseButton.LeftButton:
+            self._press = event.position()
+            self._anchor = self._word_at(self._press)
+            self.clear_selection()
+
+    def mouseMoveEvent(self, event):
+        pos = event.position()
+        # shortcut: no autoscroll when dragging past the window's edge (use the
+        # wheel mid-drag); add a timer-driven scroll if long selections are common.
+        if self._press is not None:
+            far = (pos - self._press).manhattanLength() >= QApplication.startDragDistance()
+            end = self._word_at(pos) if self.selection or far else None
+            if self._anchor and end:
+                self.selection = (self._anchor, end)
+                self.viewport().update()
+        elif self.document:
+            highlight = self._highlight_at(pos)
+            if self.notes_on_hover and highlight and (highlight["title"] or highlight["notes"]):
+                text = f"<b>{html.escape(highlight['title'])}</b>" if highlight["title"] else ""
+                if highlight["notes"]:
+                    text += ("<br>" if text else "") + html.escape(highlight["notes"]).replace("\n", "<br>")
+                QToolTip.showText(event.globalPosition().toPoint(), text, self.viewport())
+            else:
+                QToolTip.hideText()
+
+    def mouseReleaseEvent(self, event):
+        if self._press is None or event.button() != Qt.MouseButton.LeftButton:
+            return
+        self._press = None
+        if self.selection is None:  # a click, not a drag
+            highlight = self._highlight_at(event.position())
+            if highlight:
+                self.highlight_clicked.emit(highlight)
 
     # Layout -------------------------------------------------------------------
 
@@ -291,8 +415,23 @@ class DocumentView(QAbstractScrollArea):
         for index, tx, ty, rect in self._tiles_in(0, height):
             x, y, image = self._tile(index, tx, ty)
             painter.drawImage(rect.left() + x, rect.top() + y, image)
+        self._paint_marks(painter, height)
         painter.end()
         self._prefetch_timer.start()
+
+    def _paint_marks(self, painter, height):
+        """Highlights and the selection, over the visible pages."""
+        scale = self.zoom * self.viewport().devicePixelRatioF()
+        selected = self._selected_pages()
+        for index, page in self._pages(0, height):
+            boxes = [(box, self.highlight_color) for h in self.highlights for p, *box in h["rects"] if p == index]
+            if index in selected:
+                boxes += [(box, SELECTION) for box in line_boxes(self._selected_words(index))]
+            for (x0, y0, x1, y1), color in boxes:
+                painter.fillRect(
+                    QRectF(page.left() + x0 * scale, page.top() + y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale),
+                    color,
+                )
 
     # Tiles --------------------------------------------------------------------
 

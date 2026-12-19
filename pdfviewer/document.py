@@ -42,6 +42,7 @@ class Document:
         self._doc = doc
         self._display_lists = OrderedDict()
         self._pictures = {}  # page index -> rects of its pictures, for smart dark mode
+        self._words = {}  # page index -> its words, for selecting text
 
     def render(self, index, scale, clip, dark=None):
         """Render the part of page `index` inside `clip` (x0, y0, x1, y1 in points)
@@ -74,6 +75,19 @@ class Document:
             rects = [rect for rect in rects if abs(rect & page.rect) < SCAN_AREA * abs(page.rect)]
             self._pictures[index] = rects
         return rects
+
+    def words(self, index):
+        """Words of page `index` in reading order: [(x0, y0, x1, y1, text, block,
+        line)], in points on the page as shown (turned pages included)."""
+        words = self._words.get(index)
+        if words is None:
+            page = self._doc[index]
+            words = []
+            for x0, y0, x1, y1, text, block, line, _ in page.get_text("words"):
+                rect = pymupdf.Rect(x0, y0, x1, y1) * page.rotation_matrix
+                words.append((rect.x0, rect.y0, rect.x1, rect.y1, text, block, line))
+            self._words[index] = words
+        return words
 
     def toc(self):
         """The document's own outline: [(level, title, page index, y in points)]."""

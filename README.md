@@ -72,6 +72,9 @@ The exe lands in `dist\PDFviewer.exe`.
 | `-`, `Ctrl+-`, `Ctrl+wheel`| Zoom out                       |
 | `=`, `Ctrl+0`              | Fit page to window width       |
 | `t`                        | Show or hide the contents      |
+| `n`                        | Show or hide the notes         |
+| `Ctrl+H`                   | Highlight the selected text    |
+| `Ctrl+C`                   | Copy the selected text         |
 | `Alt+←`, `Backspace`       | Back to where you were         |
 | `b`                        | Show or hide the bars          |
 | `p`                        | Pause or resume reading timer  |
@@ -108,6 +111,10 @@ python -m pytest
 - Options, Appearance sets the colour around the pages, or a picture there
   with blur and opacity. The picture is pinned to the window's top-left
   corner: resizing shows more or less of it.
+- Drag over text to select it. `Ctrl+H` highlights it; the Notes panel lists
+  every highlight with a title, the text and your notes. Click a highlight to
+  open its notes. Mark one “In contents” to list it in the contents under its
+  chapter. Highlight colour and showing notes on hover are in Options.
 - EPUB books are laid out into A5-sized pages at an 11 pt font size
   (`pdfviewer/document.py`).
 - Password-protected PDFs ask for the password when opened.

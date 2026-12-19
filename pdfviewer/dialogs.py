@@ -57,9 +57,8 @@ class OptionsDialog(QDialog):
         look = self.tab("Appearance")
         self.check(look, "Dark mode", "dark_mode")
         self.check(look, "Keep pictures in their own colours in dark mode", "smart_dark")
-        self.color_button = QPushButton()
-        self.color_button.clicked.connect(self.choose_color)
-        look.addRow("Background colour", self.color_button)
+        self.color_buttons = {}
+        self.color_row(look, "Background colour", "background")
         self.image_label = QLabel()
         choose = QPushButton("Choose…")
         choose.clicked.connect(self.choose_image)
@@ -72,7 +71,11 @@ class OptionsDialog(QDialog):
         look.addRow("Background picture", row)
         look.addRow("Blur", self.slider("background_blur", 40))
         look.addRow("Opacity", self.slider("background_opacity", 100))
-        self.show_background()
+        notes = self.tab("Highlights")
+        self.color_row(notes, "Highlight colour", "highlight_color")
+        self.check(notes, "Show my notes when hovering a highlight", "notes_on_hover")
+        self.check(notes, "List highlights marked “In contents” in the contents", "highlights_in_contents")
+        self.show_values()
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
@@ -100,24 +103,31 @@ class OptionsDialog(QDialog):
         slider.valueChanged.connect(lambda value: self.set(key, value))
         return slider
 
+    def color_row(self, form, text, key):
+        button = QPushButton()
+        button.clicked.connect(lambda: self.choose_color(key, text))
+        form.addRow(text, button)
+        self.color_buttons[key] = button
+
     def set(self, key, value):
         self.window.set_setting(key, value)
-        self.show_background()
+        self.show_values()
 
-    def show_background(self):
-        color = QColor(self.window.settings["background"])
-        swatch = QPixmap(16, 16)
-        swatch.fill(color)
-        self.color_button.setIcon(swatch)
-        self.color_button.setText(color.name())
+    def show_values(self):
+        for key, button in self.color_buttons.items():
+            color = QColor(self.window.settings[key])
+            swatch = QPixmap(16, 16)
+            swatch.fill(color)
+            button.setIcon(swatch)
+            button.setText(color.name())
         path = self.window.settings["background_image"]
         self.image_label.setText(os.path.basename(path) if path else "None")
         self.image_label.setToolTip(path)
 
-    def choose_color(self):
-        color = QColorDialog.getColor(QColor(self.window.settings["background"]), self, "Background colour")
+    def choose_color(self, key, title):
+        color = QColorDialog.getColor(QColor(self.window.settings[key]), self, title)
         if color.isValid():
-            self.set("background", color.name())
+            self.set(key, color.name())
 
     def choose_image(self):
         path, _ = QFileDialog.getOpenFileName(self, "Background picture", "", "Pictures (*.png *.jpg *.jpeg *.bmp *.gif *.webp)")

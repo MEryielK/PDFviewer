@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from .chapters import HeadingDetector, chapter_at
 from .dialogs import ControlsDialog, OptionsDialog, native
 from .document import Document, PasswordRequired
-from .panels import ContentsPanel
+from .panels import ContentsPanel, NotesPanel, highlight_target
 from .store import DocumentState, Settings
 from .view import DocumentView
 
@@ -46,6 +46,9 @@ ACTIONS = [
     ("zoom_out", "Zoom out", ["-", "Ctrl+-"]),
     ("fit_width", "Fit page to window width", ["=", "Ctrl+0"]),
     ("contents", "Contents", ["T"]),
+    ("notes", "Notes", ["N"]),
+    ("highlight", "Highlight the selected text", ["Ctrl+H"]),
+    ("copy", "Copy the selected text", ["Ctrl+C"]),
     ("back", "Back to where you were", ["Alt+Left", "Backspace"]),
     ("pause_timer", "Pause or resume the reading timer", ["P"]),
     ("dark_mode", "Dark mode", ["I"]),
@@ -113,6 +116,7 @@ def duration(seconds):
 TOP_BAR = [
     ("open", "Open"),
     ("contents", "Contents"),
+    ("notes", "Notes"),
     ("dark_mode", "Dark mode"),
     ("controls", "Controls"),
     ("options", "Options"),
@@ -133,6 +137,10 @@ class MainWindow(QMainWindow):
         self.contents = ContentsPanel(self)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.contents)
         self.contents.hide()
+        self.notes = NotesPanel(self)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.notes)
+        self.notes.hide()
+        self.view.highlight_clicked.connect(self.notes.show_highlight)
         self._create_bottom_bar()
         self.setWindowTitle(APP_NAME)
         self.setAcceptDrops(True)
@@ -167,6 +175,9 @@ class MainWindow(QMainWindow):
             "fit_width": view.fit_to_width,
             "contents": lambda: self.contents.setVisible(not self.contents.isVisible()),
             "pause_timer": self.toggle_timer,
+            "notes": lambda: self.notes.setVisible(not self.notes.isVisible()),
+            "highlight": self.highlight,
+            "copy": lambda: view.selection and QApplication.clipboard().setText(view.selected_text()),
             "back": view.back,
             "fullscreen": self.toggle_fullscreen,
             "toggle_bars": lambda: self.set_setting("show_bars", not self.settings["show_bars"]),
@@ -190,6 +201,10 @@ class MainWindow(QMainWindow):
             keys = own.get(name, defaults)
             self.actions[name].setShortcuts([QKeySequence(key) for key in keys])
             self.actions[name].setToolTip(f"{label} ({native(keys)})" if keys else label)
+
+    def key_text(self, name):
+        """An action's first key, as the user would write it."""
+        return self.actions[name].shortcut().toString(QKeySequence.SequenceFormat.NativeText)
 
     def set_setting(self, key, value):
         self.settings[key] = value
@@ -215,6 +230,36 @@ class MainWindow(QMainWindow):
             settings["background_blur"],
             settings["background_opacity"] / 100,
         )
+        self.view.set_highlight_color(settings["highlight_color"])
+        self.view.notes_on_hover = settings["notes_on_hover"]
+        if self.notes.color != settings["highlight_color"]:
+            self.notes.color = settings["highlight_color"]
+            self.notes.refresh()
+        self.contents.refresh()
+
+    def highlight(self):
+        if not self.view.selection:
+            self.statusBar().showMessage("Select text first: drag over it.", 4000)
+            return
+        highlights = self.state.setdefault("highlights", [])
+        highlights.append({
+            "rects": self.view.selection_boxes(),
+            "text": self.view.selected_text(),
+            "title": "",
+            "notes": "",
+            "in_contents": False,
+        })
+        highlights.sort(key=highlight_target)
+        self.state.save()
+        self.view.clear_selection()
+        self.highlights_changed()
+        if not self.notes.isVisible():
+            self.statusBar().showMessage(f"Highlighted. {self.key_text('notes')} shows your notes.", 4000)
+
+    def highlights_changed(self):
+        self.notes.refresh()
+        self.contents.refresh()
+        self.view.viewport().update()
 
     def _create_bottom_bar(self):
         bar = self.statusBar()
@@ -304,6 +349,8 @@ class MainWindow(QMainWindow):
         self.state = DocumentState(path)
         self.view.set_document(document)
         self.view.restore(self.state.get("position"), self.state.get("zoom"))
+        self.view.highlights = self.state.setdefault("highlights", [])
+        self.notes.refresh()
         if previous:
             previous.close()
         self.setWindowTitle(os.path.basename(path))

@@ -18,6 +18,9 @@ DEFAULTS = {
     "background_image": "",
     "background_blur": 0,  # px
     "background_opacity": 100,  # percent
+    "highlight_color": "#ffd54f",
+    "notes_on_hover": True,
+    "highlights_in_contents": True,
 }
 
 
