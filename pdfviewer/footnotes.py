@@ -11,6 +11,7 @@ import pymupdf
 
 MARK = re.compile(r"\d{1,3}|[*†‡§¶]{1,3}")
 TRAILING_MARK = re.compile(rf"(?:{MARK.pattern})$")
+ITALIC_MARK = re.compile(r"\d{1,2}")  # an italic number amid upright text, even on the line
 PLAIN_NOTE = re.compile(r"(\d{1,3}|[*†‡§¶]{1,3})[.)]?")  # "2." starting a note in small print
 SENTENCE_END = (".", "!", "?")
 CLOSING = "\"'”’)]»"
@@ -62,8 +63,9 @@ def analyse(page):
                 text = span["text"].strip()
                 sizes[round(span["size"], 1)] += len(text)
                 spans.append((pymupdf.Rect(span["bbox"]), span["size"]))
-                if MARK.fullmatch(text) and is_raised(span, line):
-                    marks.append((pymupdf.Rect(span["bbox"]), text))
+                raised = MARK.fullmatch(text) and is_raised(span, line)
+                if raised or (span["flags"] & pymupdf.TEXT_FONT_ITALIC and ITALIC_MARK.fullmatch(text)):
+                    marks.append((pymupdf.Rect(span["bbox"]), text, bool(raised)))
     body = sizes.most_common(1)[0][0] if sizes else 0
 
     def word_at(point):
@@ -90,14 +92,16 @@ def analyse(page):
             notes.append({"mark": mark, "box": box, "words": blocks[block], "text": text})
             note_blocks.add(block)
 
-    for rect, mark in marks:
+    for rect, mark, raised in marks:
         index = word_at(rect.tl + (rect.br - rect.tl) * 0.5)
         if index is None:
             continue
         word, block = words[index][4], words[index][5]
         in_block = blocks[block]
-        if index == in_block[0] and word.startswith(mark):  # starts its block: a note
-            add_note(mark, tuple(rect), block, len(mark))
+        if index == in_block[0] and word.startswith(mark):
+            if raised:  # starts its block: a note. An italic number there is more likely a page number.
+                add_note(mark, tuple(rect), block, len(mark))
+            continue
             continue
         if word == mark and index > in_block[0]:  # "dog. 1": about the word before
             index -= 1

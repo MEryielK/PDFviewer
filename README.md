@@ -120,7 +120,8 @@ python -m pytest
 - Footnotes: hover the words a footnote marker belongs to and they light up;
   click to jump to the note, and click the note's own number to jump back.
   Options can also show the note when hovering. Markers come from the
-  document's links, or from small raised numbers and symbols.
+  document's links, from small raised numbers and symbols, or from
+  italic one- or two-digit numbers.
 - Discord: Options, Discord shows what you are reading on your Discord
   profile (off by default; needs the Discord app running). Choose which
   details it shows. The cover picture is the top of the first page, uploaded

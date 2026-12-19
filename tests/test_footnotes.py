@@ -127,3 +127,19 @@ def test_epub_notes_follow_their_links(tmp_path):
         page, _, text = document.note_for(0, refs[mark])
         assert text == f"Note {mark} explains it."
     assert any(link["target"][0] == 0 for link in document.footnotes(last)["links"])  # the way back
+
+
+def test_italic_numbers_are_markers(tmp_path):
+    pdf = pymupdf.open()
+    pdf.new_page().insert_htmlbox(pymupdf.Rect(72, 72, 520, 400), "".join([
+        BODY.format("The fox ran away<i>12</i> from the dog. It was fast.<i>3</i> Then it slept."),
+        BODY.format("Not <i>123</i>, nor <i>Catch 22</i>, nor <i>7 words</i> in italics."),
+        BODY.format("<i>9</i> starts this paragraph, so it is a page number, not a note."),
+    ]))
+    pdf.save(tmp_path / "italic.pdf")
+    document = Document(str(tmp_path / "italic.pdf"))
+    refs = {ref["mark"]: ref for ref in document.footnotes(0)["refs"]}
+    assert set(refs) == {"12", "3"}
+    assert words_in(document, 0, refs["12"]["region"]) == ["away12"]
+    assert words_in(document, 0, refs["3"]["region"]) == ["It", "was", "fast.3"]
+    assert document.footnotes(0)["notes"] == []
