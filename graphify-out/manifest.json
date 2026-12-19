@@ -1,0 +1,182 @@
+{
+  ".github/workflows/windows-exe.yml": {
+    "mtime": 1797710436.2032394,
+    "seen": 1797724400.444968,
+    "ast_hash": "49746aa63b171dd65d0f4194b62f7680",
+    "semantic_hash": "49746aa63b171dd65d0f4194b62f7680"
+  },
+  "pdfviewer/__init__.py": {
+    "mtime": 1797707776.412813,
+    "seen": 1797724400.4449737,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "pdfviewer/__main__.py": {
+    "mtime": 1797709747.360094,
+    "seen": 1797724400.444976,
+    "ast_hash": "c87e42f7016e6a441fa9feabb4f68582",
+    "semantic_hash": "c87e42f7016e6a441fa9feabb4f68582"
+  },
+  "pdfviewer/app.py": {
+    "mtime": 1797719880.2492673,
+    "seen": 1797724400.444977,
+    "ast_hash": "2b9067fd817d8ab2d700a0a2efc52114",
+    "semantic_hash": "2b9067fd817d8ab2d700a0a2efc52114"
+  },
+  "pdfviewer/chapters.py": {
+    "mtime": 1797717486.3340333,
+    "seen": 1797724400.4449785,
+    "ast_hash": "d42d437f10956606e87897f98c66e547",
+    "semantic_hash": "d42d437f10956606e87897f98c66e547"
+  },
+  "pdfviewer/dialogs.py": {
+    "mtime": 1797716210.4961252,
+    "seen": 1797724400.4449792,
+    "ast_hash": "9ff6cd7700fb5d6b55fa8522fb3ffff6",
+    "semantic_hash": "9ff6cd7700fb5d6b55fa8522fb3ffff6"
+  },
+  "pdfviewer/document.py": {
+    "mtime": 1797719789.6602168,
+    "seen": 1797724400.4449804,
+    "ast_hash": "f30b18a3b19e049179365009e4bd6b82",
+    "semantic_hash": "f30b18a3b19e049179365009e4bd6b82"
+  },
+  "pdfviewer/footnotes.py": {
+    "mtime": 1797719075.5034192,
+    "seen": 1797724400.4449816,
+    "ast_hash": "7dd7243ede67d2cca37ff4aa0f181f99",
+    "semantic_hash": "7dd7243ede67d2cca37ff4aa0f181f99"
+  },
+  "pdfviewer/panels.py": {
+    "mtime": 1797720018.9178448,
+    "seen": 1797724400.4449823,
+    "ast_hash": "6e279a97435e848641bf8e7db370a662",
+    "semantic_hash": "6e279a97435e848641bf8e7db370a662"
+  },
+  "pdfviewer/presence.py": {
+    "mtime": 1797716085.6250577,
+    "seen": 1797724400.4449832,
+    "ast_hash": "67921ae4c94d0efa5539ff91fcad9052",
+    "semantic_hash": "67921ae4c94d0efa5539ff91fcad9052"
+  },
+  "pdfviewer/store.py": {
+    "mtime": 1797719789.6613984,
+    "seen": 1797724400.4449844,
+    "ast_hash": "8802abf9aed015900d718e0e1faf4baa",
+    "semantic_hash": "8802abf9aed015900d718e0e1faf4baa"
+  },
+  "pdfviewer/view.py": {
+    "mtime": 1797719789.6597302,
+    "seen": 1797724400.4449854,
+    "ast_hash": "0ef3d58be6b80f2d548d90b01a125139",
+    "semantic_hash": "0ef3d58be6b80f2d548d90b01a125139"
+  },
+  "pyproject.toml": {
+    "mtime": 1797709866.531581,
+    "seen": 1797724400.444986,
+    "ast_hash": "870e7cd6e9ea8b552f5711d6a60d3c0f",
+    "semantic_hash": "870e7cd6e9ea8b552f5711d6a60d3c0f"
+  },
+  "tests/conftest.py": {
+    "mtime": 1797713436.849777,
+    "seen": 1797724400.4449868,
+    "ast_hash": "c938826ad419a268b1c202b239bcdc31",
+    "semantic_hash": "c938826ad419a268b1c202b239bcdc31"
+  },
+  "tests/test_contents.py": {
+    "mtime": 1797717528.1827118,
+    "seen": 1797724400.4449875,
+    "ast_hash": "a37ca3f93321fef5dea5c19b0c8125e3",
+    "semantic_hash": "a37ca3f93321fef5dea5c19b0c8125e3"
+  },
+  "tests/test_dialogs.py": {
+    "mtime": 1797716132.1222537,
+    "seen": 1797724400.4449885,
+    "ast_hash": "4cb7b17ccbeea2195e4c7d3639d71929",
+    "semantic_hash": "4cb7b17ccbeea2195e4c7d3639d71929"
+  },
+  "tests/test_footnotes.py": {
+    "mtime": 1797719906.6094444,
+    "seen": 1797724400.4449892,
+    "ast_hash": "1d4c3abd73490eac816d20576dd0c4d5",
+    "semantic_hash": "1d4c3abd73490eac816d20576dd0c4d5"
+  },
+  "tests/test_look.py": {
+    "mtime": 1797713926.9791539,
+    "seen": 1797724400.44499,
+    "ast_hash": "4a08e1fb45db908e01096530205dafbb",
+    "semantic_hash": "4a08e1fb45db908e01096530205dafbb"
+  },
+  "tests/test_notes.py": {
+    "mtime": 1797714477.1190016,
+    "seen": 1797724400.4449906,
+    "ast_hash": "99c171244e0451a55523d93bbc6a3eff",
+    "semantic_hash": "99c171244e0451a55523d93bbc6a3eff"
+  },
+  "tests/test_presence.py": {
+    "mtime": 1797716195.1937232,
+    "seen": 1797724400.4449916,
+    "ast_hash": "6c56537e40229f0c3ba823e4fa0bf059",
+    "semantic_hash": "6c56537e40229f0c3ba823e4fa0bf059"
+  },
+  "tests/test_state.py": {
+    "mtime": 1797713191.7995586,
+    "seen": 1797724400.4449923,
+    "ast_hash": "46da46e407bf8f2eb94a7f4c7a67031c",
+    "semantic_hash": "46da46e407bf8f2eb94a7f4c7a67031c"
+  },
+  "tests/test_status.py": {
+    "mtime": 1797716132.1218388,
+    "seen": 1797724400.4449935,
+    "ast_hash": "33ca2084e2f08ec65810b845f6ffcdcb",
+    "semantic_hash": "33ca2084e2f08ec65810b845f6ffcdcb"
+  },
+  "tests/test_view.py": {
+    "mtime": 1797713191.7964518,
+    "seen": 1797724400.444995,
+    "ast_hash": "78226955b67e7f7adc38993ec8bad8a0",
+    "semantic_hash": "78226955b67e7f7adc38993ec8bad8a0"
+  },
+  ".clinerules/caveman.md": {
+    "mtime": 1797710903.7102778,
+    "seen": 1797724400.4449956,
+    "ast_hash": "0ec78c8863800d99594040cdcbcd700a",
+    "semantic_hash": "0ec78c8863800d99594040cdcbcd700a"
+  },
+  ".github/copilot-instructions.md": {
+    "mtime": 1797710903.7102778,
+    "seen": 1797724400.4449964,
+    "ast_hash": "60b1139bdee5c88dccdd72e53f6a409a",
+    "semantic_hash": "60b1139bdee5c88dccdd72e53f6a409a"
+  },
+  ".opencode/AGENTS.md": {
+    "mtime": 1797710903.7145936,
+    "seen": 1797724400.4449973,
+    "ast_hash": "60b1139bdee5c88dccdd72e53f6a409a",
+    "semantic_hash": "60b1139bdee5c88dccdd72e53f6a409a"
+  },
+  ".windsurf/rules/caveman.md": {
+    "mtime": 1797710903.7102778,
+    "seen": 1797724400.444998,
+    "ast_hash": "3e15a0343cfb66c7c4e8017e1693ef26",
+    "semantic_hash": "3e15a0343cfb66c7c4e8017e1693ef26"
+  },
+  "AGENTS.md": {
+    "mtime": 1797710903.714835,
+    "seen": 1797724400.4449992,
+    "ast_hash": "60b1139bdee5c88dccdd72e53f6a409a",
+    "semantic_hash": "60b1139bdee5c88dccdd72e53f6a409a"
+  },
+  "README.md": {
+    "mtime": 1797720007.7232661,
+    "seen": 1797724400.4449997,
+    "ast_hash": "976e4bb55495b1e4049dce523eea1fe3",
+    "semantic_hash": "976e4bb55495b1e4049dce523eea1fe3"
+  },
+  "ROADMAP.md": {
+    "mtime": 1797720007.7236106,
+    "seen": 1797724400.4450004,
+    "ast_hash": "05959a09ff44a4feb5ed45620fff5123",
+    "semantic_hash": "05959a09ff44a4feb5ed45620fff5123"
+  }
+}
