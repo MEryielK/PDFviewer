@@ -19,6 +19,9 @@ REFLOW_FONT_SIZE = 11
 # Parsed pages kept around so re-rendering a page (new tile, new zoom) is cheap.
 DISPLAY_LIST_CACHE = 32
 
+# Bookmarks some converters (calibre) add for every page: "page_12", "cover-0".
+PAGE_BOOKMARK = re.compile(r"(page|cover)[\s_.-]*(\d+|[ivxlcdm]+)?([\s_.-]*\d+)?", re.IGNORECASE)
+
 # Smart dark mode leaves pictures as they are, except one covering this much of
 # the page or more: that is a scanned page, and it is inverted like text.
 SCAN_AREA = 0.6
@@ -159,10 +162,11 @@ class Document:
         return [(0, y, self.page_sizes[index][0], y + 12)], ""
 
     def toc(self):
-        """The document's own outline: [(level, title, page index, y in points)]."""
+        """The document's own outline: [(level, title, page index, y in points)],
+        without bookmarks that only mark pages."""
         entries = []
         for level, title, page, dest in self._doc.get_toc(simple=False):
-            if 1 <= page <= self._doc.page_count:
+            if 1 <= page <= self._doc.page_count and not PAGE_BOOKMARK.fullmatch(title.strip()):
                 to = dest.get("to") if dest.get("kind") == pymupdf.LINK_GOTO else None
                 entries.append((level, title.strip(), page - 1, max(0.0, to.y) if to else 0.0))
         return entries

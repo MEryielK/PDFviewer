@@ -429,9 +429,10 @@ class MainWindow(QMainWindow):
         self.detector = None
         self.entries = self.document.toc()
         self.contents.set_status("")
-        if not self.entries and "detected_chapters" in self.state:
-            self.entries = [tuple(entry) for entry in self.state["detected_chapters"]]
-            self._chapters_found()
+        found = self.state.get("found_chapters")  # was "detected_chapters" before contents pages were read
+        if not self.entries and found:
+            self.entries = [tuple(entry) for entry in found["entries"]]
+            self._chapters_found(found["from"])
         elif not self.entries:
             self.detector = HeadingDetector(self.document)
             self.detect_timer.start()
@@ -443,17 +444,18 @@ class MainWindow(QMainWindow):
             return
         self.detect_timer.stop()
         self.entries = self.detector.result()
-        self.detector = None
-        self.state["detected_chapters"] = self.entries
+        self.state["found_chapters"] = {"from": self.detector.source, "entries": self.entries}
+        self.state.pop("detected_chapters", None)
         self.state.save()
-        self._chapters_found()
+        self._chapters_found(self.detector.source)
+        self.detector = None
         self.contents.refresh()
         self.update_status()
 
-    def _chapters_found(self):
-        """Say that detected chapters are a guess, or that there are none."""
+    def _chapters_found(self, source):
+        """Say that found chapters are a guess, and from what; or that there are none."""
         self.contents.set_status(
-            "This document has no table of contents; these chapters were found from heading sizes."
+            f"This document has no usable outline; these chapters were found from its {source}."
             if self.entries else "No chapters found."
         )
 

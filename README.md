@@ -100,9 +100,11 @@ python -m pytest
 
 - Each document reopens where you left off, at the same zoom. Settings and
   this per-document state are kept in your user config folder.
-- The contents panel uses the document's own table of contents. Without one,
-  chapters are guessed from heading sizes. Click a star to add a chapter to
-  the Favourites at the top.
+- The contents panel uses the document's own table of contents. Without one
+  (bookmarks that only mark pages, as calibre makes, don't count), chapters
+  are read from the book's printed contents page and found in the text, or
+  else guessed from heading sizes. Click a star to add a chapter to the
+  Favourites at the top.
 - The bottom bar shows the page, chapter and a reading timer per document.
   Choose its fields in Options. The timer stops while the window is minimized
   or after 5 minutes without input, and `p` pauses it.
