@@ -23,6 +23,7 @@ from .chapters import HeadingDetector, chapter_at
 from .dialogs import ControlsDialog, OptionsDialog, native
 from .document import Document, PasswordRequired
 from .panels import ContentsPanel, NotesPanel, highlight_target
+from .presence import COVER_HOURS, Presence
 from .store import DocumentState, Settings
 from .view import DocumentView
 
@@ -106,6 +107,28 @@ def status_parts(fields, page, pages, chapter):
     return parts
 
 
+# What Discord can show: id and the name shown in Options.
+DISCORD_FIELDS = [("title", "Document title")] + STATUS_FIELDS + [("time", "Time spent reading")]
+
+
+def fit(text):
+    return text[:128].ljust(2, "\u2800")  # Discord takes 2 to 128 characters; U+2800 is a blank
+
+
+def discord_activity(fields, title, page, pages, chapter, start):
+    """The activity Discord shows: the title on the first line, the page and
+    chapter fields on the second, and the time read since `start` (Unix time)."""
+    activity = {}
+    if "title" in fields:
+        activity["details"] = fit(title)
+    parts = status_parts(fields, page, pages, chapter)
+    if parts:
+        activity["state"] = fit(" · ".join(parts))
+    if "time" in fields and start is not None:
+        activity["timestamps"] = {"start": start}
+    return activity
+
+
 def duration(seconds):
     minutes, seconds = divmod(int(seconds), 60)
     hours, minutes = divmod(minutes, 60)
@@ -183,7 +206,7 @@ class MainWindow(QMainWindow):
             "toggle_bars": lambda: self.set_setting("show_bars", not self.settings["show_bars"]),
             "dark_mode": lambda: self.set_setting("dark_mode", not self.settings["dark_mode"]),
             "controls": lambda: ControlsDialog(self, ACTIONS).exec(),
-            "options": lambda: OptionsDialog(self, STATUS_FIELDS).exec(),
+            "options": lambda: OptionsDialog(self, STATUS_FIELDS, DISCORD_FIELDS).exec(),
             "quit": self.close,
         }
         for name, label, _ in ACTIONS:
@@ -275,6 +298,9 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.status_label, 1)
         bar.addPermanentWidget(self.timer_label)
         bar.addPermanentWidget(self.timer_button)
+        self.presence = None  # Discord Rich Presence, made when first turned on
+        self.presence_start = None  # Unix time Discord counts the reading time from
+        self.cover = None  # PNG of the open document's cover, made when first needed
         self.timer_running = True  # the user's pause button; idle and minimized pause too
         self.last_input = self.last_tick = clock()
         self.ticker = QTimer(self, interval=1000, timeout=self._tick)
@@ -318,6 +344,43 @@ class MainWindow(QMainWindow):
         icon = QStyle.StandardPixmap.SP_MediaPause if self.timer_running else QStyle.StandardPixmap.SP_MediaPlay
         self.timer_button.setIcon(self.style().standardIcon(icon))
         self.timer_button.setToolTip(("Pause" if self.timer_running else "Resume") + " the reading timer")
+        self.update_presence()
+
+    def update_presence(self):
+        """Keep Discord showing the open document, or nothing when turned off."""
+        if not (self.settings["discord"] and self.document):
+            if self.presence:
+                self.presence.show(None)
+            return
+        if self.presence is None:
+            self.presence = Presence()
+            self.presence.uploaded.connect(self._cover_uploaded)
+        if not self.reading():
+            self.presence_start = None
+        elif self.presence_start is None:
+            self.presence_start = int(time.time() - self.state.get("seconds", 0))
+        page, pages = self.view.current_page(), len(self.document.page_sizes)
+        activity = discord_activity(
+            self.settings["discord_fields"], self.document.title, page, pages,
+            chapter_at(self.entries, page, pages), self.presence_start,
+        )
+        cover = None
+        if self.settings["discord_cover"]:
+            # shortcut: a document left open past the upload's 72 hours keeps the
+            # dead address until it is reopened; re-upload in the worker if that matters.
+            url, uploaded = self.state.get("cover", [None, 0])
+            if url and time.time() - uploaded < (COVER_HOURS - 2) * 3600:
+                cover = (self.state, url)
+            else:
+                if self.cover is None:
+                    self.cover = self.document.cover_png()
+                cover = (self.state, self.cover)
+        self.presence.show(activity, cover)
+
+    def _cover_uploaded(self, owner, url):
+        if owner is self.state:  # an older state of a reopened file must not overwrite the file's newer one
+            self.state["cover"] = [url, time.time()]
+            self.state.save()
 
     def toggle_timer(self):
         self.timer_running = not self.timer_running
@@ -358,6 +421,7 @@ class MainWindow(QMainWindow):
         self._load_chapters()
         self.timer_running = True
         self.last_input = self.last_tick = clock()
+        self.presence_start = self.cover = None
         self.update_status()
 
     def _load_chapters(self):

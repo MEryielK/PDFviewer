@@ -31,9 +31,9 @@ def test_bottom_bar_follows_options(window, files):
     window.open_file(str(files / "outline.pdf"))
     window.view.go_to(4)
     assert window.status_label.text() == "Page 5 / 8     ·     Chapter 2     ·     2 pages to next chapter"
-    dialog = OptionsDialog(window, app_module.STATUS_FIELDS)
+    dialog = OptionsDialog(window, app_module.STATUS_FIELDS, app_module.DISCORD_FIELDS)
     window.set_setting("status_fields", [])
-    dialog.set_field("pages_left", True)
+    dialog.set_field("status_fields", "pages_left", True)
     assert window.status_label.text() == "3 pages left"
     window.set_setting("show_timer", False)
     assert window.timer_label.isHidden()

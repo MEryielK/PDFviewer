@@ -3,7 +3,7 @@
 Features are built in this order. Each phase builds on the ones before it, and
 each ships with its own tests and a passing Windows build.
 
-Status: all seven phases are built.
+Status: all eight phases are built.
 
 1. **Foundation**
    - Settings and per-document state saved to the user's config folder. Documents
@@ -77,6 +77,12 @@ Status: all seven phases are built.
      marker jumps back; so does Alt+Left.
    - An option also shows the note in a popup on hover.
    - Other links inside the document light up and jump the same way.
+
+8. **Discord Rich Presence**
+   - Off by default. When on, Discord shows the document title, page, chapter
+     and time read; each can be turned off in Options.
+   - The picture is the top of the first page. Discord only shows pictures from
+     the web, so it is uploaded to Litterbox, which deletes it after 3 days.
 
 Not planned unless asked: full-text search, printing, editing the file itself
 (highlights are stored by the app, not written into the PDF).

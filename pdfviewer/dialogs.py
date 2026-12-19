@@ -40,20 +40,17 @@ def native(keys):
 
 
 class OptionsDialog(QDialog):
-    def __init__(self, window, status_fields):
+    def __init__(self, window, status_fields, discord_fields):
         super().__init__(window)
         self.window = window
         self.setWindowTitle("Options")
         self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(False)  # the dialog widens to show every tab
         general = self.tab("General")
         self.check(general, "Show the top and bottom bars", "show_bars")
         self.check(general, "Show a footnote when hovering the words it is about", "footnote_preview")
         bottom = self.tab("Bottom bar")
-        for field, text in status_fields:
-            box = QCheckBox(text)
-            box.setChecked(field in window.settings["status_fields"])
-            box.toggled.connect(lambda on, field=field: self.set_field(field, on))
-            bottom.addRow(box)
+        self.fields(bottom, "status_fields", status_fields)
         self.check(bottom, "Reading timer", "show_timer")
         look = self.tab("Appearance")
         self.check(look, "Dark mode", "dark_mode")
@@ -76,6 +73,19 @@ class OptionsDialog(QDialog):
         self.color_row(notes, "Highlight colour", "highlight_color")
         self.check(notes, "Show my notes when hovering a highlight", "notes_on_hover")
         self.check(notes, "List highlights marked “In contents” in the contents", "highlights_in_contents")
+        discord = self.tab("Discord")
+        self.check(discord, "Show what I'm reading on my Discord profile", "discord")
+        note = QLabel("Needs the Discord app running on this computer. Shows:")
+        note.setWordWrap(True)
+        discord.addRow(note)
+        self.fields(discord, "discord_fields", discord_fields)
+        self.check(discord, "Cover picture from the top of the first page", "discord_cover")
+        warning = QLabel(
+            "Discord only shows pictures from the web, so the cover is uploaded to "
+            "litterbox.catbox.moe. Anyone with its address can see it for 3 days."
+        )
+        warning.setWordWrap(True)
+        discord.addRow(warning)
         self.show_values()
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
@@ -135,9 +145,17 @@ class OptionsDialog(QDialog):
         if path:
             self.set("background_image", path)
 
-    def set_field(self, field, on):
-        fields = [name for name in self.window.settings["status_fields"] if name != field]
-        self.set("status_fields", fields + [field] if on else fields)
+    def fields(self, form, key, fields):
+        """A checkbox for each of `fields`, ticked when its id is in the setting `key`."""
+        for field, text in fields:
+            box = QCheckBox(text)
+            box.setChecked(field in self.window.settings[key])
+            box.toggled.connect(lambda on, field=field: self.set_field(key, field, on))
+            form.addRow(box)
+
+    def set_field(self, key, field, on):
+        fields = [name for name in self.window.settings[key] if name != field]
+        self.set(key, fields + [field] if on else fields)
 
 
 class ControlsDialog(QDialog):

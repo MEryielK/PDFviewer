@@ -1,9 +1,11 @@
 """Opening documents and rendering their pages with MuPDF (via PyMuPDF)."""
 
+import os
 import re
 from collections import OrderedDict
 
 import pymupdf
+from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QImage
 
 from . import footnotes
@@ -42,6 +44,7 @@ class Document:
             doc.close()
             raise
         self.path = path
+        self.title = (doc.metadata or {}).get("title", "").strip() or os.path.splitext(os.path.basename(path))[0]
         self._doc = doc
         self._display_lists = OrderedDict()
         self._pictures = {}  # page index -> rects of its pictures, for smart dark mode
@@ -69,6 +72,17 @@ class Document:
         image = QImage(samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888)
         # Convert once here so painting is a plain copy rather than a conversion.
         return pix.x, pix.y, image.convertToFormat(QImage.Format.Format_RGB32)
+
+    def cover_png(self, size=512):
+        """The top of the first page, cut square, as PNG bytes `size` px wide."""
+        width, height = self.page_sizes[0]
+        side = min(width, height)
+        left = (width - side) / 2
+        _, _, image = self.render(0, size / side, (left, 0, left + side, side))
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        return bytes(buffer.data())
 
     def pictures(self, index):
         """Rects in points of the pictures on page `index`, scans left out."""

@@ -22,6 +22,9 @@ DEFAULTS = {
     "notes_on_hover": True,
     "highlights_in_contents": True,
     "footnote_preview": False,  # show a footnote's text when hovering what it is about
+    "discord": False,  # Rich Presence: off until the user turns it on
+    "discord_fields": ["title", "current_page", "pages", "chapter", "time"],
+    "discord_cover": True,  # uploads the top of the first page to Litterbox for 3 days
 }
 
 
