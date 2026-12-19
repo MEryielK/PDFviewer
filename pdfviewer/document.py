@@ -14,6 +14,10 @@ REFLOW_FONT_SIZE = 11
 # Parsed pages kept around so re-rendering a page (new tile, new zoom) is cheap.
 DISPLAY_LIST_CACHE = 32
 
+# Smart dark mode leaves pictures as they are, except one covering this much of
+# the page or more: that is a scanned page, and it is inverted like text.
+SCAN_AREA = 0.6
+
 
 class PasswordRequired(Exception):
     """The document is encrypted and the password was missing or wrong."""
@@ -37,21 +41,39 @@ class Document:
         self.path = path
         self._doc = doc
         self._display_lists = OrderedDict()
+        self._pictures = {}  # page index -> rects of its pictures, for smart dark mode
 
-    def render(self, index, scale, clip):
+    def render(self, index, scale, clip, dark=None):
         """Render the part of page `index` inside `clip` (x0, y0, x1, y1 in points)
-        at `scale` pixels per point.
+        at `scale` pixels per point. `dark` is None, "flat" (invert every colour)
+        or "smart" (invert all but the pictures).
 
         Returns (x, y, image): the image and its offset in pixels from the
         page's top-left corner.
         """
-        pix = self._display_list(index).get_pixmap(
-            matrix=pymupdf.Matrix(scale, scale), alpha=False, clip=pymupdf.Rect(clip)
-        )
+        matrix = pymupdf.Matrix(scale, scale)
+        pix = self._display_list(index).get_pixmap(matrix=matrix, alpha=False, clip=pymupdf.Rect(clip))
+        if dark:
+            pictures = [(rect * matrix).irect & pix.irect for rect in self.pictures(index)] if dark == "smart" else []
+            pictures = [rect for rect in pictures if not rect.is_empty]
+            original = pymupdf.Pixmap(pix, 0) if pictures else None  # 0: a copy without alpha
+            pix.invert_irect()
+            for rect in pictures:
+                pix.copy(original, rect)  # a copy back, not a second inversion, so overlaps stay right
         samples = pix.samples  # keep the buffer alive while QImage reads it
         image = QImage(samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888)
         # Convert once here so painting is a plain copy rather than a conversion.
         return pix.x, pix.y, image.convertToFormat(QImage.Format.Format_RGB32)
+
+    def pictures(self, index):
+        """Rects in points of the pictures on page `index`, scans left out."""
+        rects = self._pictures.get(index)
+        if rects is None:
+            page = self._doc[index]
+            rects = [pymupdf.Rect(info["bbox"]) * page.rotation_matrix for info in page.get_image_info()]
+            rects = [rect for rect in rects if abs(rect & page.rect) < SCAN_AREA * abs(page.rect)]
+            self._pictures[index] = rects
+        return rects
 
     def toc(self):
         """The document's own outline: [(level, title, page index, y in points)]."""

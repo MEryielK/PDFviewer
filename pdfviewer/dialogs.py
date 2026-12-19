@@ -1,12 +1,16 @@
 """The Options and Controls dialogs. Both change settings live: no OK button."""
 
+import os
+
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QColor, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QColorDialog,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -14,6 +18,7 @@ from PySide6.QtWidgets import (
     QKeySequenceEdit,
     QLabel,
     QPushButton,
+    QSlider,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -49,6 +54,25 @@ class OptionsDialog(QDialog):
             box.toggled.connect(lambda on, field=field: self.set_field(field, on))
             bottom.addRow(box)
         self.check(bottom, "Reading timer", "show_timer")
+        look = self.tab("Appearance")
+        self.check(look, "Dark mode", "dark_mode")
+        self.check(look, "Keep pictures in their own colours in dark mode", "smart_dark")
+        self.color_button = QPushButton()
+        self.color_button.clicked.connect(self.choose_color)
+        look.addRow("Background colour", self.color_button)
+        self.image_label = QLabel()
+        choose = QPushButton("Choose…")
+        choose.clicked.connect(self.choose_image)
+        remove = QPushButton("None")
+        remove.clicked.connect(lambda: self.set("background_image", ""))
+        row = QHBoxLayout()
+        row.addWidget(self.image_label, 1)
+        row.addWidget(choose)
+        row.addWidget(remove)
+        look.addRow("Background picture", row)
+        look.addRow("Blur", self.slider("background_blur", 40))
+        look.addRow("Opacity", self.slider("background_opacity", 100))
+        self.show_background()
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
@@ -68,8 +92,37 @@ class OptionsDialog(QDialog):
         form.addRow(box)
         return box
 
+    def slider(self, key, maximum):
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(0, maximum)
+        slider.setValue(self.window.settings[key])
+        slider.setTracking(False)  # apply on release: blurring a big picture takes a moment
+        slider.valueChanged.connect(lambda value: self.set(key, value))
+        return slider
+
     def set(self, key, value):
         self.window.set_setting(key, value)
+        self.show_background()
+
+    def show_background(self):
+        color = QColor(self.window.settings["background"])
+        swatch = QPixmap(16, 16)
+        swatch.fill(color)
+        self.color_button.setIcon(swatch)
+        self.color_button.setText(color.name())
+        path = self.window.settings["background_image"]
+        self.image_label.setText(os.path.basename(path) if path else "None")
+        self.image_label.setToolTip(path)
+
+    def choose_color(self):
+        color = QColorDialog.getColor(QColor(self.window.settings["background"]), self, "Background colour")
+        if color.isValid():
+            self.set("background", color.name())
+
+    def choose_image(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Background picture", "", "Pictures (*.png *.jpg *.jpeg *.bmp *.gif *.webp)")
+        if path:
+            self.set("background_image", path)
 
     def set_field(self, field, on):
         fields = [name for name in self.window.settings["status_fields"] if name != field]

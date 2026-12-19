@@ -12,12 +12,19 @@ import bisect
 import math
 from collections import OrderedDict
 
-from PySide6.QtCore import QPointF, QRect, Qt, QTimer
-from PySide6.QtGui import QColor, QKeySequence, QPainter
-from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QFrame
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPixmap, QTransform
+from PySide6.QtWidgets import (
+    QAbstractScrollArea,
+    QApplication,
+    QFrame,
+    QGraphicsBlurEffect,
+    QGraphicsPixmapItem,
+    QGraphicsScene,
+)
 
-BACKGROUND = QColor(60, 60, 60)
 PAGE = QColor(255, 255, 255)
+DARK_PAGE = QColor(0, 0, 0)  # white inverted
 HINT = QColor(140, 140, 140)
 
 GAP = 10                    # logical px between pages and around the strip
@@ -26,6 +33,9 @@ CACHE_BYTES = 256 << 20     # memory for rendered tiles, at least
 MIN_ZOOM, MAX_ZOOM = 0.1, 10.0
 ZOOM_STEP = 1.2
 WHEEL_STEP = 40             # logical px per scroll step of the mouse wheel
+BLUR_PAD = 6               # mirrored border around a picture to blur, in blur radii
+
+
 
 
 class DocumentView(QAbstractScrollArea):
@@ -38,6 +48,11 @@ class DocumentView(QAbstractScrollArea):
         self.document = None
         self._history = []       # positions to go back to, latest last
         self.zoom = 1.0          # logical px per point
+        self.dark = None         # None, "flat" or "smart": see Document.render
+        self.background = QColor(60, 60, 60)
+        self.wallpaper = None    # QImage drawn behind the pages, at the window's top-left
+        self.wallpaper_opacity = 1.0
+        self._wallpaper_source = None  # (path, blur) the wallpaper was made from
         self.fit_width = True    # keep the page fitted to the window width on resize
 
         self._tops = []          # logical y of each page's top edge in the strip
@@ -55,6 +70,22 @@ class DocumentView(QAbstractScrollArea):
         self._prefetch_timer.timeout.connect(self._prefetch)
 
     # Public API ---------------------------------------------------------------
+
+    def set_dark(self, dark):
+        if dark != self.dark:
+            self.dark = dark
+            self._clear_tiles()
+            self.viewport().update()
+
+    def set_background(self, color, path, blur, opacity):
+        """The colour around the pages, and an optional picture over it that
+        stays put while the window is resized or scrolled."""
+        self.background = QColor(color)
+        self.wallpaper_opacity = opacity
+        if (path, blur) != self._wallpaper_source:
+            self._wallpaper_source = (path, blur)
+            self.wallpaper = wallpaper(path, blur) if path else None
+        self.viewport().update()
 
     def set_document(self, document):
         self.document = document
@@ -231,7 +262,16 @@ class DocumentView(QAbstractScrollArea):
 
     def paintEvent(self, event):
         painter = QPainter(self.viewport())
-        painter.fillRect(self.viewport().rect(), BACKGROUND)
+        painter.fillRect(self.viewport().rect(), self.background)
+        dpr = self.viewport().devicePixelRatioF()
+        if self.wallpaper is not None:
+            # Pinned to the window's corner: bars and panels cover it, never move it.
+            corner = self.viewport().mapTo(self.window(), QPoint(0, 0))
+            painter.save()
+            painter.scale(1 / dpr, 1 / dpr)  # one picture pixel per screen pixel
+            painter.setOpacity(self.wallpaper_opacity)
+            painter.drawImage(round(-corner.x() * dpr), round(-corner.y() * dpr), self.wallpaper)
+            painter.restore()
         if not self.document:
             painter.setPen(HINT)
             painter.drawText(
@@ -244,11 +284,10 @@ class DocumentView(QAbstractScrollArea):
             return
 
         self._sync_scale()
-        dpr = self.viewport().devicePixelRatioF()
         painter.scale(1 / dpr, 1 / dpr)  # draw in device pixels: tiles map 1:1, no blur
         height = self.viewport().height()
         for _, rect in self._pages(0, height):
-            painter.fillRect(rect, PAGE)
+            painter.fillRect(rect, DARK_PAGE if self.dark else PAGE)
         for index, tx, ty, rect in self._tiles_in(0, height):
             x, y, image = self._tile(index, tx, ty)
             painter.drawImage(rect.left() + x, rect.top() + y, image)
@@ -303,7 +342,7 @@ class DocumentView(QAbstractScrollArea):
             tx * TILE / scale, ty * TILE / scale,
             min(w, (tx + 1) * TILE / scale), min(h, (ty + 1) * TILE / scale),
         )
-        tile = self.document.render(index, scale, clip)
+        tile = self.document.render(index, scale, clip, self.dark)
         self._tiles[key] = tile
         self._tile_bytes += tile[2].sizeInBytes()
         budget = self._cache_budget()
@@ -344,3 +383,39 @@ class DocumentView(QAbstractScrollArea):
                     self._tile(index, tx, ty)
                     self._prefetch_timer.start()
                     return
+
+
+def wallpaper(path, blur):
+    """The picture at `path`, cut to the largest screen, blurred by `blur` px.
+    None if it cannot be read."""
+    image = QImage(path)
+    if image.isNull():
+        return None
+    # Only the top-left part can ever show: keep that much.
+    width = max(round(s.geometry().width() * s.devicePixelRatio()) for s in QApplication.screens())
+    height = max(round(s.geometry().height() * s.devicePixelRatio()) for s in QApplication.screens())
+    image = image.copy(0, 0, min(image.width(), width), min(image.height(), height))
+    if blur <= 0:
+        return image
+    # Surround the picture with mirror images of itself, so the blur has no
+    # empty edge to fade into, then blur and cut the middle back out.
+    w, h = image.width(), image.height()
+    pad = min(BLUR_PAD * blur, w, h)  # Qt's blur has a long tail: a narrower border shows as a dark rim
+    padded = QImage(w + 2 * pad, h + 2 * pad, QImage.Format.Format_ARGB32_Premultiplied)
+    padded.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(padded)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            flip = QTransform.fromScale(-1 if dx else 1, -1 if dy else 1)
+            painter.drawImage(pad + dx * w, pad + dy * h, image.transformed(flip))
+    painter.end()
+    item = QGraphicsPixmapItem(QPixmap.fromImage(padded))
+    item.setGraphicsEffect(QGraphicsBlurEffect(blurRadius=blur, blurHints=QGraphicsBlurEffect.BlurHint.QualityHint))
+    scene = QGraphicsScene()
+    scene.addItem(item)
+    out = QImage(padded.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    out.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(out)
+    scene.render(painter, QRectF(out.rect()), QRectF(padded.rect()))
+    painter.end()
+    return out.copy(pad, pad, w, h)

@@ -12,6 +12,12 @@ DEFAULTS = {
     "show_bars": True,
     "status_fields": ["current_page", "pages", "chapter", "to_next_chapter"],
     "show_timer": True,
+    "dark_mode": False,
+    "smart_dark": True,  # leave pictures as they are in dark mode
+    "background": "#3c3c3c",
+    "background_image": "",
+    "background_blur": 0,  # px
+    "background_opacity": 100,  # percent
 }
 
 

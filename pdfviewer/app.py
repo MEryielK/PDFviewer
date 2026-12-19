@@ -48,6 +48,7 @@ ACTIONS = [
     ("contents", "Contents", ["T"]),
     ("back", "Back to where you were", ["Alt+Left", "Backspace"]),
     ("pause_timer", "Pause or resume the reading timer", ["P"]),
+    ("dark_mode", "Dark mode", ["I"]),
     ("fullscreen", "Full screen", ["F11"]),
     ("toggle_bars", "Show or hide the top and bottom bars", ["B"]),
     ("controls", "Controls (keys)", ["Ctrl+K"]),
@@ -109,7 +110,13 @@ def duration(seconds):
 
 
 # The top bar: action id and its short button text.
-TOP_BAR = [("open", "Open"), ("contents", "Contents"), ("controls", "Controls"), ("options", "Options")]
+TOP_BAR = [
+    ("open", "Open"),
+    ("contents", "Contents"),
+    ("dark_mode", "Dark mode"),
+    ("controls", "Controls"),
+    ("options", "Options"),
+]
 
 
 class MainWindow(QMainWindow):
@@ -163,6 +170,7 @@ class MainWindow(QMainWindow):
             "back": view.back,
             "fullscreen": self.toggle_fullscreen,
             "toggle_bars": lambda: self.set_setting("show_bars", not self.settings["show_bars"]),
+            "dark_mode": lambda: self.set_setting("dark_mode", not self.settings["dark_mode"]),
             "controls": lambda: ControlsDialog(self, ACTIONS).exec(),
             "options": lambda: OptionsDialog(self, STATUS_FIELDS).exec(),
             "quit": self.close,
@@ -172,6 +180,7 @@ class MainWindow(QMainWindow):
             action.triggered.connect(slots[name])
             self.addAction(action)
             self.actions[name] = action
+        self.actions["dark_mode"].setCheckable(True)  # its top bar button stays down while on
         self.apply_keys()
 
     def apply_keys(self):
@@ -197,6 +206,15 @@ class MainWindow(QMainWindow):
         self.timer_label.setVisible(self.settings["show_timer"])
         self.timer_button.setVisible(self.settings["show_timer"])
         self.update_status()
+        settings = self.settings
+        self.actions["dark_mode"].setChecked(settings["dark_mode"])
+        self.view.set_dark(("smart" if settings["smart_dark"] else "flat") if settings["dark_mode"] else None)
+        self.view.set_background(
+            settings["background"],
+            settings["background_image"],
+            settings["background_blur"],
+            settings["background_opacity"] / 100,
+        )
 
     def _create_bottom_bar(self):
         bar = self.statusBar()

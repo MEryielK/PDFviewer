@@ -75,6 +75,7 @@ The exe lands in `dist\PDFviewer.exe`.
 | `Alt+←`, `Backspace`       | Back to where you were         |
 | `b`                        | Show or hide the bars          |
 | `p`                        | Pause or resume reading timer  |
+| `i`                        | Dark mode                      |
 | `F11`                      | Full screen                    |
 | `Ctrl+K`                   | Controls: change any key       |
 | `Ctrl+,`                   | Options                        |
@@ -102,6 +103,11 @@ python -m pytest
 - The bottom bar shows the page, chapter and a reading timer per document.
   Choose its fields in Options. The timer stops while the window is minimized
   or after 5 minutes without input, and `p` pauses it.
+- Dark mode inverts the pages but leaves pictures in their own colours (turn
+  that off in Options to invert everything). Scanned pages are inverted too.
+- Options, Appearance sets the colour around the pages, or a picture there
+  with blur and opacity. The picture is pinned to the window's top-left
+  corner: resizing shows more or less of it.
 - EPUB books are laid out into A5-sized pages at an 11 pt font size
   (`pdfviewer/document.py`).
 - Password-protected PDFs ask for the password when opened.
