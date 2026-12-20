@@ -1,7 +1,6 @@
 """The Controls and Options dialogs."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 
 from conftest import app, press

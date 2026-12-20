@@ -100,7 +100,9 @@ python -m pytest
 ## Notes
 
 - Each document reopens where you left off, at the same zoom. Settings and
-  this per-document state are kept in your user config folder.
+  this per-document state are kept in your user config folder. A document
+  keeps its highlights and notes when moved or renamed, and when another app
+  saves changes to it (same place, same number of pages).
 - The contents panel uses the document's own table of contents. Without one
   (bookmarks that only mark pages, as calibre makes, don't count), chapters
   are read from the book's printed contents page and found in the text, or

@@ -148,7 +148,7 @@ class ContentsPanel(QDockWidget):
         if column == 2 and key:
             favourites = self.window.state.setdefault("favourites", [])
             favourites.remove(key) if key in favourites else favourites.append(key)
-            self.window.state.save()
+            self.window.state.save("favourites")
             QTimer.singleShot(0, self.refresh)  # not now: Qt still uses the clicked item
         elif target:
             page, y = target
@@ -239,7 +239,7 @@ class NotesPanel(QDockWidget):
 
     def save(self):
         if self.window.state is not None:
-            self.window.state.save()
+            self.window.state.save("highlights")
 
     def jump(self, highlight):
         page, y = highlight_target(highlight)

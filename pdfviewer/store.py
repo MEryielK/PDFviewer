@@ -46,10 +46,22 @@ def _read(path):
 
 def _write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    temporary = path + ".tmp"
+    temporary = f"{path}.{os.getpid()}.tmp"  # one per process: two windows may save at once
     with open(temporary, "w", encoding="utf-8") as file:
         json.dump(data, file, ensure_ascii=False, indent=1)
     os.replace(temporary, path)  # all or nothing: a crash never leaves half a file
+
+
+def _save(path, data, keys):
+    """Write `keys` of `data` over the file as it is now, so what another
+    window saved under other keys since we read it is kept."""
+    stored = _read(path)
+    for key in keys:
+        if key in data:
+            stored[key] = data[key]
+        else:
+            stored.pop(key, None)
+    _write(path, stored)
 
 
 class Settings(dict):
@@ -58,8 +70,9 @@ class Settings(dict):
         self._path = os.path.join(folder(), "settings.json")
         self.update(_read(self._path))
 
-    def save(self):
-        _write(self._path, self)
+    def save(self, key, *more):
+        """Save the settings named; only those, see _save."""
+        _save(self._path, self, (key, *more))
 
 
 def document_key(path):
@@ -75,12 +88,26 @@ def document_key(path):
 
 
 class DocumentState(dict):
-    """What the app remembers about one document: position, zoom, and later
-    the timer, favourites and highlights."""
+    """What the app remembers about one document: position, zoom, reading
+    time, chapters found, favourites and highlights."""
 
-    def __init__(self, path):
-        self._path = os.path.join(folder(), "documents", document_key(path) + ".json")
+    def __init__(self, path, pages):
+        documents = os.path.join(folder(), "documents")
+        key = document_key(path)
+        self._path = os.path.join(documents, key + ".json")
         super().__init__(_read(self._path))
+        # The key changes with the file's bytes, as when another app saves the
+        # file. Each path's last key, with its page count, finds the notes again.
+        index_path = os.path.join(documents, "paths.json")
+        where = os.path.normcase(os.path.abspath(path))
+        old_key, old_pages = _read(index_path).get(where, (None, None))
+        if old_key != key:
+            if not self and old_pages == pages:  # same page count: the same document, changed
+                self.update(_read(os.path.join(documents, old_key + ".json")))
+                if self:
+                    _write(self._path, self)
+            _write(index_path, {**_read(index_path), where: [key, pages]})
 
-    def save(self):
-        _write(self._path, self)
+    def save(self, key, *more):
+        """Save the entries named; only those, see _save."""
+        _save(self._path, self, (key, *more))

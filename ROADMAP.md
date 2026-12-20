@@ -8,7 +8,8 @@ Status: all eight phases are built.
 1. **Foundation**
    - Settings and per-document state saved to the user's config folder. Documents
      are recognised by their content, so state follows a file that is moved or
-     renamed.
+     renamed; a file changed by another app keeps its state by its path. Each
+     save writes only what changed, so two windows keep each other's changes.
    - Reopening a document returns to the page where you left off, at the same zoom.
    - Every key binding becomes a named action with default keys and user
      overrides. The top bar, the bottom bar and the keybind editor all use these

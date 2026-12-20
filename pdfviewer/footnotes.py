@@ -117,7 +117,6 @@ def analyse(page, body=None):
             if raised:  # starts its block: a note. An italic number there is more likely a page number.
                 add_note(mark, tuple(rect), in_block, len(mark))
             continue
-            continue
         if word == mark and index > in_block[0]:  # "dog. 1": about the word before
             index -= 1
             before = words[index][4]

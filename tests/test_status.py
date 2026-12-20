@@ -62,4 +62,4 @@ def test_timer_counts_pauses_and_persists(window, files, monkeypatch):
     wait(5)
     assert window.state["seconds"] == 15 + IDLE_SECONDS
     window.close()
-    assert DocumentState(str(files / "mixed.pdf"))["seconds"] == 15 + IDLE_SECONDS
+    assert DocumentState(str(files / "mixed.pdf"), 5)["seconds"] == 15 + IDLE_SECONDS
