@@ -83,6 +83,19 @@ def analyse(page, body=None):
                     marks.append((pymupdf.Rect(span["bbox"]), text, bool(raised)))
     body = body or (sizes.most_common(1)[0][0] if sizes else 0)
 
+    # An asterisk is often set at the text's own size, inside its word's span
+    # ("sat*"), so the words are searched too. Not "*word*" (emphasis), nor a
+    # lone "*" starting a line (a bullet).
+    for index, (x0, y0, x1, y1, text, block, line, _) in enumerate(words):
+        stars = len(text) - len(text.rstrip("*"))
+        if not 1 <= stars <= 3 or text.startswith("*") and stars < len(text):
+            continue
+        if stars == len(text) and (index == 0 or words[index - 1][5:7] != (block, line)):
+            continue
+        box = pymupdf.Rect(x1 - (x1 - x0) * stars / len(text), y0, x1, y1)
+        if not any(box.intersects(rect) for rect, _, _ in marks):  # not already found raised
+            marks.append((box, "*" * stars, False))
+
     def word_at(point):
         for index, word in enumerate(words):
             if word[0] <= point.x <= word[2] and word[1] <= point.y <= word[3]:

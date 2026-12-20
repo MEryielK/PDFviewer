@@ -219,3 +219,22 @@ def test_footnotes_panel(window, notes_pdf, files):
     window.open_file(str(files / "mixed.pdf"))  # a new document is looked through again
     search()
     assert panel.status.text() == "No footnotes found."
+
+
+def test_asterisks_at_the_text_size_are_markers(tmp_path):
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_htmlbox(pymupdf.Rect(72, 72, 520, 300), BODY.format(
+        "The cat sat* on the mat. It was warm.** Then it left, *slowly*, and stopped * there."
+    ))
+    page.insert_htmlbox(pymupdf.Rect(72, 700, 520, 800), "".join([
+        NOTE.format("* Sat means rested."),
+        NOTE.format("** Warm as toast."),
+    ]))
+    path = str(tmp_path / "stars.pdf")
+    pdf.save(path)
+    document = Document(path)
+    refs = document.footnotes(0)["refs"]
+    about = sorted((ref["mark"], " ".join(words_in(document, 0, ref["region"]))) for ref in refs)
+    assert about == [("*", "sat*"), ("*", "stopped"), ("**", "It was warm.**")]  # "*slowly*" is emphasis
+    assert {ref["mark"]: document.note_for(0, ref)[2] for ref in refs} == {"*": "Sat means rested.", "**": "Warm as toast."}

@@ -125,6 +125,7 @@ python -m pytest
   Options can also show the note when hovering. Markers come from the
   document's links, from small raised numbers and symbols, from italic one-
   or two-digit numbers, or from smaller ones stuck to a word ("pleasure.11").
+  Asterisks count at any size ("sat*", "warm.**"), but not "*emphasis*".
   The Footnotes panel (`f`) lists every footnote with its page, the words it
   is about and its note. It sits under the contents or under the notes; the
   ⇄ button swaps.
