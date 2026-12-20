@@ -45,7 +45,7 @@ def test_own_keys_replace_the_defaults(window):
     assert window.actions["zoom_out"].shortcuts()[0] == QKeySequence("-")
 
 
-def test_notes_survive_another_app_saving_the_file(window, tmp_path):
+def test_notes_survive_another_app_saving_the_file(window, tmp_path, files):
     import pymupdf
 
     path = str(tmp_path / "book.pdf")
@@ -64,6 +64,7 @@ def test_notes_survive_another_app_saving_the_file(window, tmp_path):
     window.open_file(path)
     assert window.state["highlights"][0]["title"] == "Mine"
 
+    window.open_file(str(files / "mixed.pdf"))  # let go of the file: Windows cannot replace an open one
     pdf = pymupdf.open()  # a different book in its place: its own, empty state
     pdf.new_page()
     pdf.save(path)
