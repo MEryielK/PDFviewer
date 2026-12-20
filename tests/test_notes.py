@@ -63,7 +63,7 @@ def test_select_copy_and_highlight(window, text_pdf):
     title = window.notes.entries[id(highlight)][1]
     QTest.keyClicks(title, "Greek")
     window.notes.save_timer.timeout.emit()
-    assert DocumentState(text_pdf)["highlights"][0]["title"] == "Greek"
+    assert DocumentState(text_pdf, 3)["highlights"][0]["title"] == "Greek"
 
 
 def test_highlights_in_contents_and_reopen(window, text_pdf, files, monkeypatch):

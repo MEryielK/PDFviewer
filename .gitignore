@@ -5,3 +5,8 @@ build/
 dist/
 .venv/
 venv/
+
+# graphify: machine-specific files and the extraction cache
+graphify-out/cache/
+graphify-out/.graphify_python
+graphify-out/.graphify_root

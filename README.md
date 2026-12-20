@@ -73,6 +73,7 @@ The exe lands in `dist\PDFviewer.exe`.
 | `=`, `Ctrl+0`              | Fit page to window width       |
 | `t`                        | Show or hide the contents      |
 | `n`                        | Show or hide the notes         |
+| `f`                        | Show or hide the footnotes     |
 | `Ctrl+H`                   | Highlight the selected text    |
 | `Ctrl+C`                   | Copy the selected text         |
 | `Alt+←`, `Backspace`       | Back to where you were         |
@@ -99,7 +100,9 @@ python -m pytest
 ## Notes
 
 - Each document reopens where you left off, at the same zoom. Settings and
-  this per-document state are kept in your user config folder.
+  this per-document state are kept in your user config folder. A document
+  keeps its highlights and notes when moved or renamed, and when another app
+  saves changes to it (same place, same number of pages).
 - The contents panel uses the document's own table of contents. Without one
   (bookmarks that only mark pages, as calibre makes, don't count), chapters
   are read from the book's printed contents page and found in the text, or
@@ -122,6 +125,10 @@ python -m pytest
   Options can also show the note when hovering. Markers come from the
   document's links, from small raised numbers and symbols, from italic one-
   or two-digit numbers, or from smaller ones stuck to a word ("pleasure.11").
+  Asterisks count at any size ("sat*", "warm.**"), but not "*emphasis*".
+  The Footnotes panel (`f`) lists every footnote with its page, the words it
+  is about and its note. It sits under the contents or under the notes; the
+  ⇄ button swaps.
 - Discord: Options, Discord shows what you are reading on your Discord
   profile (off by default; needs the Discord app running). Choose which
   details it shows. The cover picture is the top of the first page, uploaded

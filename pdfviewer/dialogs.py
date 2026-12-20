@@ -254,13 +254,13 @@ class ControlsDialog(QDialog):
             if settings.get(other) == [portable(key) for key in defaults]:
                 del settings[other]
         self.message.setText("Moved " + ", ".join(moved) + "." if moved else "")
-        self.window.settings_changed()
+        self.window.settings_changed("keys")
         self.fill_table()
         QTimer.singleShot(0, self.show_editor)  # not now: the edit that called us is in use
 
     def reset_all(self):
         self.window.settings["keys"].clear()
         self.message.setText("")
-        self.window.settings_changed()
+        self.window.settings_changed("keys")
         self.fill_table()
         QTimer.singleShot(0, self.show_editor)

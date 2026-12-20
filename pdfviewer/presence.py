@@ -43,7 +43,7 @@ def upload(png):
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             url = response.read(2048).decode().strip()
-    except (OSError, ValueError):
+    except Exception:  # http.client errors are not all OSErrors, and one must not end the worker
         return None
     return url if url.startswith("https://") else None
 

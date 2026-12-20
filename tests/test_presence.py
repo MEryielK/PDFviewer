@@ -111,7 +111,7 @@ def test_window_shows_the_document_on_discord(window, files, discord):
     cover = QImage.fromData(discord.uploads[0])
     assert cover.width() == cover.height() == 512
     wait_for(lambda: "cover" in window.state)
-    assert DocumentState(str(files / "outline.pdf"))["cover"][0] == "https://litter.example/cover.png"
+    assert DocumentState(str(files / "outline.pdf"), 8)["cover"][0] == "https://litter.example/cover.png"
 
     window.set_setting("discord", False)  # clears it
     wait_for(lambda: discord.activities()[-1] is None)

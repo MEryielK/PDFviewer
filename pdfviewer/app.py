@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from .chapters import HeadingDetector, chapter_at
 from .dialogs import ControlsDialog, OptionsDialog, native
 from .document import Document, PasswordRequired
-from .panels import ContentsPanel, NotesPanel, highlight_target
+from .panels import ContentsPanel, FootnotesPanel, NotesPanel, highlight_target
 from .presence import COVER_HOURS, Presence
 from .store import DocumentState, Settings
 from .view import DocumentView
@@ -48,6 +48,7 @@ ACTIONS = [
     ("fit_width", "Fit page to window width", ["=", "Ctrl+0"]),
     ("contents", "Contents", ["T"]),
     ("notes", "Notes", ["N"]),
+    ("footnotes", "Footnotes", ["F"]),
     ("highlight", "Highlight the selected text", ["Ctrl+H"]),
     ("copy", "Copy the selected text", ["Ctrl+C"]),
     ("back", "Back to where you were", ["Alt+Left", "Backspace"]),
@@ -140,6 +141,7 @@ TOP_BAR = [
     ("open", "Open"),
     ("contents", "Contents"),
     ("notes", "Notes"),
+    ("footnotes", "Footnotes"),
     ("dark_mode", "Dark mode"),
     ("controls", "Controls"),
     ("options", "Options"),
@@ -163,6 +165,9 @@ class MainWindow(QMainWindow):
         self.notes = NotesPanel(self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.notes)
         self.notes.hide()
+        self.footnotes = FootnotesPanel(self)
+        self.footnotes.hide()
+        self.footnotes.place()
         self.view.highlight_clicked.connect(self.notes.show_highlight)
         self._create_bottom_bar()
         self.setWindowTitle(APP_NAME)
@@ -199,6 +204,7 @@ class MainWindow(QMainWindow):
             "contents": lambda: self.contents.setVisible(not self.contents.isVisible()),
             "pause_timer": self.toggle_timer,
             "notes": lambda: self.notes.setVisible(not self.notes.isVisible()),
+            "footnotes": lambda: self.footnotes.setVisible(not self.footnotes.isVisible()),
             "highlight": self.highlight,
             "copy": lambda: view.selection and QApplication.clipboard().setText(view.selected_text()),
             "back": view.back,
@@ -231,10 +237,11 @@ class MainWindow(QMainWindow):
 
     def set_setting(self, key, value):
         self.settings[key] = value
-        self.settings_changed()
+        self.settings_changed(key)
 
-    def settings_changed(self):
-        self.settings.save()
+    def settings_changed(self, key, *more):
+        """Save the settings named and apply all of them."""
+        self.settings.save(key, *more)
         self.apply_settings()
 
     def apply_settings(self):
@@ -274,7 +281,7 @@ class MainWindow(QMainWindow):
             "in_contents": False,
         })
         highlights.sort(key=highlight_target)
-        self.state.save()
+        self.state.save("highlights")
         self.view.clear_selection()
         self.highlights_changed()
         if not self.notes.isVisible():
@@ -333,7 +340,7 @@ class MainWindow(QMainWindow):
             before = self.state.get("seconds", 0)
             self.state["seconds"] = before + now - self.last_tick
             if int(before) // 60 != int(self.state["seconds"]) // 60:  # each minute, so a crash loses little
-                self.state.save()
+                self.state.save("seconds")
         self.last_tick = now
         self._show_timer()
 
@@ -380,7 +387,7 @@ class MainWindow(QMainWindow):
     def _cover_uploaded(self, owner, url):
         if owner is self.state:  # an older state of a reopened file must not overwrite the file's newer one
             self.state["cover"] = [url, time.time()]
-            self.state.save()
+            self.state.save("cover")
 
     def toggle_timer(self):
         self.timer_running = not self.timer_running
@@ -410,11 +417,12 @@ class MainWindow(QMainWindow):
             return
         self._save_state()
         previous, self.document = self.document, document
-        self.state = DocumentState(path)
+        self.state = DocumentState(path, len(document.page_sizes))
         self.view.set_document(document)
         self.view.restore(self.state.get("position"), self.state.get("zoom"))
         self.view.highlights = self.state.setdefault("highlights", [])
         self.notes.refresh()
+        self.footnotes.reset()
         if previous:
             previous.close()
         self.setWindowTitle(os.path.basename(path))
@@ -446,7 +454,7 @@ class MainWindow(QMainWindow):
         self.entries = self.detector.result()
         self.state["found_chapters"] = {"from": self.detector.source, "entries": self.entries}
         self.state.pop("detected_chapters", None)
-        self.state.save()
+        self.state.save("found_chapters", "detected_chapters")
         self._chapters_found(self.detector.source)
         self.detector = None
         self.contents.refresh()
@@ -463,7 +471,7 @@ class MainWindow(QMainWindow):
         if self.state is not None:
             self.state["position"] = self.view.position()
             self.state["zoom"] = None if self.view.fit_width else self.view.zoom
-            self.state.save()
+            self.state.save("position", "zoom", "seconds")
 
     def _load(self, path):
         password = None
@@ -497,6 +505,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.detect_timer.stop()
+        self.footnotes.search_timer.stop()
         self.ticker.stop()
         QApplication.instance().removeEventFilter(self)
         self._save_state()
