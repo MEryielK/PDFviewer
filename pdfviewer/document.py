@@ -190,14 +190,15 @@ class Document:
         return entries
 
     def lines(self, index):
-        """Text lines of a page: [(text, font size, top y in points)]."""
+        """Text lines of a page: [(text, font size, top y in points)], the size
+        being that of most of the line's letters, not of a drop cap."""
         flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
         lines = []
         for block in self._doc[index].get_text("dict", flags=flags)["blocks"]:
             for line in block.get("lines", []):
                 text = "".join(span["text"] for span in line["spans"]).strip()
                 if text:
-                    lines.append((text, max(span["size"] for span in line["spans"]), line["bbox"][1]))
+                    lines.append((text, footnotes.text_size(line["spans"]), line["bbox"][1]))
         return lines
 
     def close(self):

@@ -105,9 +105,10 @@ python -m pytest
   saves changes to it (same place, same number of pages).
 - The contents panel uses the document's own table of contents. Without one
   (bookmarks that only mark pages, as calibre makes, don't count), chapters
-  are read from the book's printed contents page and found in the text, or
-  else guessed from heading sizes. Click a star to add a chapter to the
-  Favourites at the top.
+  are read from the book's printed contents page (the fullest one, when a
+  short summary comes first) and found in the text, or else guessed from
+  heading sizes and from sections numbered I, II, III on lines of their own.
+  Click a star to add a chapter to the Favourites at the top.
 - The bottom bar shows the page, chapter and a reading timer per document.
   Choose its fields in Options. The timer stops while the window is minimized
   or after 5 minutes without input, and `p` pauses it.
@@ -125,7 +126,11 @@ python -m pytest
   Options can also show the note when hovering. Markers come from the
   document's links, from small raised numbers and symbols, from italic one-
   or two-digit numbers, or from smaller ones stuck to a word ("pleasure.11").
-  Asterisks count at any size ("sat*", "warm.**"), but not "*emphasis*".
+  Asterisks count at any size ("sat*", "warm.**"), but not "*emphasis*" or
+  "* * *"; so do numbers at the text's own size right after a word's
+  punctuation ("truths.1"), but not "p.3". Powers and fractions ("x²", "½")
+  are not markers. A note's number at the start of any line of small print
+  begins a note, even in a paragraph shared with other notes or text.
   The Footnotes panel (`f`) lists every footnote with its page, the words it
   is about and its note. It sits under the contents or under the notes; the
   ⇄ button swaps.

@@ -66,9 +66,10 @@ def test_chapter_level_skips_a_lone_book_title():
     assert chapter_level([(1, "Part One", 0, 0), (1, "Part Two", 5, 0)]) == 1
 
 
-def book_with_contents_page(path, dotted=False):
+def book_with_contents_page(path, dotted=False, summary=False):
     """Like a calibre-made book: a bookmark for every page and none for the
-    chapters, a printed contents page, and sections in the body's own type."""
+    chapters, a printed contents page, and sections in the body's own type.
+    `summary`: a short contents page first, which lists the contents page itself."""
     import pymupdf
 
     pdf = pymupdf.open()
@@ -83,6 +84,12 @@ def book_with_contents_page(path, dotted=False):
         return [(y + 16 * i, "Body text that runs on and on to fill a whole line of the page.", 11) for i in range(count)]
 
     page((200, "A Book Title", 24))
+    if summary:
+        short = page((100, "Summary of Contents", 20))
+        for y, (title, number) in enumerate([("Contents", "vii"), ("1. First Chapter", "3"), ("2. Second Chapter", "7")]):
+            short.insert_text((72, 140 + 24 * y), title, fontsize=11)
+            short.insert_text((500, 140 + 24 * y), number, fontsize=11)
+        page((300, "This page intentionally left blank", 11))
     entries = [("Introduction", "1"), ("1. First Chapter", "3"), ("Old Habits", "4"),
                ("A Long Section Title That Wraps", "5"), ("2. Second Chapter", "7"), ("Index", "9")]
     contents = page((60, "Page vii", 9), (100, "Contents", 20))
@@ -109,13 +116,15 @@ def book_with_contents_page(path, dotted=False):
     pdf.save(path)
 
 
-@pytest.mark.parametrize("dotted", [False, True], ids=["numbers on own lines", "dot leaders"])
-def test_page_bookmarks_are_not_an_outline_and_the_contents_page_is_read(window, tmp_path, dotted):
-    book_with_contents_page(tmp_path / "book.pdf", dotted)
+@pytest.mark.parametrize("dotted, summary", [(False, False), (True, False), (False, True)],
+                         ids=["numbers on own lines", "dot leaders", "after a summary of contents"])
+def test_page_bookmarks_are_not_an_outline_and_the_contents_page_is_read(window, tmp_path, dotted, summary):
+    book_with_contents_page(tmp_path / "book.pdf", dotted, summary)
     window.open_file(str(tmp_path / "book.pdf"))
     assert window.document.toc() == []  # only "cover" and "page_12" bookmarks
     wait_for_chapters(window)
-    assert [(level, title, page) for level, title, page, _ in window.entries] == [
+    extra = 2 if summary else 0  # the summary and a blank page
+    assert [(level, title, page - extra) for level, title, page, _ in window.entries] == [
         (1, "Introduction", 2),
         (1, "1. First Chapter", 4),
         (2, "Old Habits", 4),  # not the "Old Habits." ending a paragraph on page 3
@@ -135,3 +144,25 @@ def test_contents_page_lines():
     assert contents_titles(["Page viii", "Freedom", "90", "Love", "Letters", "xiv", "5"]) == [
         ["Page viii", "Freedom"], ["Love", "Letters"],  # roman page numbers too
     ]
+
+
+def test_sections_numbered_on_lines_of_their_own(tmp_path):
+    """An essay with sections headed I, II, III in the body's own type, and a
+    drop cap that makes no line a heading."""
+    import pymupdf
+    from pdfviewer.chapters import HeadingDetector
+    from pdfviewer.document import Document
+
+    pdf = pymupdf.open()
+    for numeral in ("I", "II", "III"):
+        page = pdf.new_page()
+        page.insert_text((280, 100), numeral, fontsize=11)
+        page.insert_text((72, 140), "T", fontsize=30)
+        page.insert_text((92, 140), "he first line of a section, with a large letter before it.", fontsize=11)
+        for i in range(20):
+            page.insert_text((72, 160 + 16 * i), "Body text that runs on and on to fill a whole line of the page.", fontsize=11)
+    pdf.save(tmp_path / "essay.pdf")
+    detector = HeadingDetector(Document(str(tmp_path / "essay.pdf")))
+    while not detector.step():
+        pass
+    assert [(level, title, page) for level, title, page, _ in detector.result()] == [(1, "I", 0), (1, "II", 1), (1, "III", 2)]

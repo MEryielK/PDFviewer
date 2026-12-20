@@ -16,6 +16,7 @@ CONTENTS_TITLES = {"contents", "table of contents"}
 PAGE_NUMBER = re.compile(r"\d{1,4}|[ivxlcdm]{1,7}", re.IGNORECASE)
 WITH_PAGE_NUMBER = re.compile(r"(.*?\w.*?)[\s.·…_]+(\d{1,4}|[ivxlcdm]{1,7})", re.IGNORECASE)  # "Habit .... 19"
 NUMBERING = re.compile(r"^\s*(chapter\s+)?(\d{1,3}|[ivxlc]{1,6})[.:)]\s+", re.IGNORECASE)  # "1. " before a title
+NUMERALS = "I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX".split()
 
 
 def plain(text):
@@ -27,28 +28,30 @@ def plain(text):
 def contents_page(pages):
     """Lines of the printed table of contents after its heading, and the last
     page it is on; ([], None) if there is none near the start. `pages`: the
-    lines of each page, as Document.lines gives them."""
+    lines of each page, as Document.lines gives them. Of several (a summary,
+    then the full contents) the one with most entries."""
+    best = [], None
     for start in range(min(len(pages), max(20, len(pages) // 5))):
         texts = [text for text, _, _ in pages[start]]
         heading = next((i for i, text in enumerate(texts) if plain(text) in CONTENTS_TITLES), None)
-        if heading is not None:
-            break
-    else:
-        return [], None
-    lines, last, blank = texts[heading + 1 :], start, 0
-    for page in range(start + 1, min(len(pages), start + 10)):
-        texts = [text for text, _, _ in pages[page]]
-        if not texts:
-            blank += 1
-            if blank > 2:
-                break
+        if heading is None:
             continue
-        numbered = sum(bool(PAGE_NUMBER.fullmatch(t) or WITH_PAGE_NUMBER.fullmatch(t)) for t in texts)
-        if numbered * 3 < len(texts):  # the contents have ended
-            break
-        lines += texts
-        last, blank = page, 0
-    return lines, last
+        lines, last, blank = texts[heading + 1 :], start, 0
+        for page in range(start + 1, min(len(pages), start + 10)):
+            texts = [text for text, _, _ in pages[page]]
+            if not texts:
+                blank += 1
+                if blank > 2:
+                    break
+                continue
+            numbered = sum(bool(PAGE_NUMBER.fullmatch(t) or WITH_PAGE_NUMBER.fullmatch(t)) for t in texts)
+            if numbered * 3 < len(texts):  # the contents have ended
+                break
+            lines += texts
+            last, blank = page, 0
+        if len(contents_titles(lines)) > len(contents_titles(best[0])):
+            best = lines, last
+    return best
 
 
 def contents_titles(lines):
@@ -157,7 +160,15 @@ class HeadingDetector:
             self.source = "contents page"
             return found
         self.source = "heading sizes"
-        heads = [line for line in self.lines if line[2] >= body * HEADING_SIZE]
+        # Sections numbered I, II, III on lines of their own, at the text's size.
+        numbered, count = set(), 0
+        for index, (_, text, size, _) in enumerate(self.lines):
+            if text in NUMERALS and size >= body * 0.95 and NUMERALS.index(text) in (0, count):
+                numbered.add(index)
+                count = NUMERALS.index(text) + 1
+        if len(numbered) < 2:
+            numbered = set()
+        heads = [line for index, line in enumerate(self.lines) if line[2] >= body * HEADING_SIZE or index in numbered]
         # The same text on several pages is a running header, not a chapter.
         pages = Counter(text for _, text in {(page, text) for page, text, _, _ in heads})
         heads = [line for line in heads if pages[line[1]] <= 2]

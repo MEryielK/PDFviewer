@@ -26,8 +26,8 @@ Status: all eight phases are built.
 
 3. **Table of contents**
    - Uses the document's own outline (PDF bookmarks, EPUB navigation). PDFs
-     without one get chapters detected from heading font sizes, on a best-effort
-     basis.
+     without one get chapters from their printed contents page, else detected
+     from heading font sizes, on a best-effort basis.
    - A side panel opened by keybind or from the top bar. Subchapters are indented
      one step per level, and each entry shows its page.
    - A star next to each chapter marks it as a favourite. Favourites are saved
@@ -67,8 +67,9 @@ Status: all eight phases are built.
 
 7. **Smart footnotes**
    - Footnote and endnote markers are found from the document's own links (most
-     EPUBs and many PDFs). Raised numbers and symbols (¹, *, †) are also detected
-     where there are no links.
+     EPUBs and many PDFs). Raised numbers and symbols (¹, *, †, ⁱ) are also
+     detected where there are no links, and numbers glued to a word's
+     punctuation ("truths.1"), as scans and some fonts set them.
    - The text a marker belongs to lights up like a button when hovered:
      - Marker mid-paragraph, right after a full stop: the sentence.
      - Marker mid-paragraph, not after a full stop: the word.

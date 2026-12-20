@@ -10,15 +10,22 @@ from collections import Counter
 import pymupdf
 
 MARK = re.compile(r"\d{1,3}|[*†‡§¶]{1,3}")
-TRAILING_MARK = re.compile(rf"(?:{MARK.pattern})$")
+RAISED_MARK = re.compile(rf"{MARK.pattern}|[ivx]{{1,5}}")  # lower-case roman numerals only when raised
+TRAILING_MARK = re.compile(rf"(?:{RAISED_MARK.pattern})$")
 SHORT_NUMBER = re.compile(r"\d{1,2}")  # italic, or smaller and stuck to a word: a marker even on the line
-# "2. ", "3 " or "11Ibid." starting a note in small print; not "1990", "3rd" or "1.5".
-PLAIN_NOTE = re.compile(r"(\d{1,3}|[*†‡§¶]{1,3})(?:[.)](?!\d)|(?![\d.,]|st|nd|rd|th))")
+# "truths.1" or "it,"5": a number at the text's own size after a word's punctuation
+# (scans and some fonts set markers so), not "p.3" or "1.5".
+GLUED = re.compile(r"[^\d]*?([^\W\d_]{2,})[.,;:!?’”'\")\]]{1,2}(\d{1,2})")
+ABBREVIATIONS = {"pp", "vol", "vols", "no", "nos", "ch", "chap", "fig", "figs", "sec", "art", "ed", "eds",
+                 "nn", "ll", "vv", "cf", "op", "cit", "para", "bd", "id", "ff", "fn", "nr", "st", "ps", "col"}
+# "2. ", "3 " or "11Ibid." starting a note in small print; not "1990", "3rd", "1.5", "289;" or "155–60".
+PLAIN_NOTE = re.compile(r"(\d{1,3}|[*†‡§¶]{1,3})(?:[.)](?!\d)|(?![\d.,;:–-]|st|nd|rd|th))")
 SENTENCE_END = (".", "!", "?")
 CLOSING = "\"'”’)]»"
 SMALL = 0.85  # a marker is at most this size of its line's text
 RISE = 0.15  # and sits at least this much of that size above the line
 SMALLER = 0.9  # a marker on the line, stuck to a word, is at most this size of the line's text
+SMALL_PRINT = 0.95  # notes are set at most this size of the body text
 
 
 def is_raised(span, line):
@@ -29,14 +36,31 @@ def is_raised(span, line):
     return span["size"] <= SMALL * main["size"] and rise >= RISE * main["size"]
 
 
+def is_math(before, after):
+    """Whether a raised number between these texts of its line is a power or
+    a fraction ("x²", "(2 × 1)²", "½"), not a marker."""
+    word = before.split()[-1] if before.strip() and not before[-1].isspace() else ""
+    letters = sum(char.isalpha() for char in word)
+    return after.startswith(("⁄", "/")) or bool(word) and (word[-1].isdigit() or letters < 2)
+
+
 def is_stuck_small(line, index):
     """Whether span `index` of a line is a smaller number stuck to the word
-    before it ("pleasure.11"), not lowered like a subscript."""
+    before it ("pleasure.11"), not lowered like a subscript; or one at the
+    text's size in another font after a word ("worlds5")."""
     span, spans = line["spans"][index], line["spans"]
     if index == 0 or not SHORT_NUMBER.fullmatch(span["text"]) or spans[index - 1]["text"][-1:].isspace():
         return False
     main = max(spans, key=lambda s: s["size"])
+    if span["font"] != spans[index - 1]["font"] and spans[index - 1]["text"][-2:].isalpha():
+        return True
     return span["size"] <= SMALLER * main["size"] and span["origin"][1] <= main["origin"][1] + 0.05 * main["size"]
+
+
+def text_size(spans):
+    """The size most of the spans' letters are set in (the median by letter)."""
+    sizes = sorted(span["size"] for span in spans for _ in span["text"].strip())
+    return sizes[len(sizes) // 2] if sizes else 0
 
 
 def ends_sentence(text):
@@ -70,31 +94,46 @@ def analyse(page, body=None):
     """
     words = page.get_text("words")
     flags = pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES
-    sizes, spans, marks = Counter(), [], []
+    sizes, spans, lines, marks = Counter(), [], [], []
     for block in page.get_text("dict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
+            texts = [span["text"] for span in line["spans"]]
+            lines.append((pymupdf.Rect(line["bbox"]), text_size(line["spans"]), any(map(str.isalpha, "".join(texts)))))
             for index, span in enumerate(line["spans"]):
                 text = span["text"].strip()
                 sizes[round(span["size"], 1)] += len(text)
                 spans.append((pymupdf.Rect(span["bbox"]), span["size"]))
-                raised = MARK.fullmatch(text) and is_raised(span, line)
+                before = "".join(texts[:index])
+                raised = RAISED_MARK.fullmatch(text) and is_raised(span, line)
                 italic = span["flags"] & pymupdf.TEXT_FONT_ITALIC and SHORT_NUMBER.fullmatch(text)
-                if raised or italic or is_stuck_small(line, index):
-                    marks.append((pymupdf.Rect(span["bbox"]), text, bool(raised)))
+                if (raised or italic or is_stuck_small(line, index)) and not (
+                    text[0] in "0123456789ivx" and is_math(before, "".join(texts[index + 1 :]).lstrip())
+                ):
+                    # A raised mark starting a line in small print starts a note.
+                    rest = text_size(line["spans"][index + 1 :]) if raised and not before.strip() else None
+                    marks.append((pymupdf.Rect(span["bbox"]), text, bool(raised), rest))
     body = body or (sizes.most_common(1)[0][0] if sizes else 0)
 
-    # An asterisk is often set at the text's own size, inside its word's span
-    # ("sat*"), so the words are searched too. Not "*word*" (emphasis), nor a
-    # lone "*" starting a line (a bullet).
+    # Markers at the text's own size sit inside their word's span: an asterisk
+    # ("sat*"), or a number after punctuation ("truths.1"). Not "*word*"
+    # (emphasis), nor a lone "*" starting a line (a bullet) or among others
+    # ("* * *", a section break).
     for index, (x0, y0, x1, y1, text, block, line, _) in enumerate(words):
-        stars = len(text) - len(text.rstrip("*"))
-        if not 1 <= stars <= 3 or text.startswith("*") and stars < len(text):
-            continue
-        if stars == len(text) and (index == 0 or words[index - 1][5:7] != (block, line)):
-            continue
-        box = pymupdf.Rect(x1 - (x1 - x0) * stars / len(text), y0, x1, y1)
-        if not any(box.intersects(rect) for rect, _, _ in marks):  # not already found raised
-            marks.append((box, "*" * stars, False))
+        glued = GLUED.fullmatch(text)
+        if glued and glued.group(1).lower() not in ABBREVIATIONS:
+            mark = glued.group(2)
+        else:
+            stars = len(text) - len(text.rstrip("*"))
+            if not 1 <= stars <= 3 or text.startswith("*") and stars < len(text):
+                continue
+            if stars == len(text) and (
+                index == 0 or words[index - 1][5:7] != (block, line) or not words[index - 1][4].strip("*")
+            ):
+                continue
+            mark = "*" * stars
+        box = pymupdf.Rect(x1 - (x1 - x0) * len(mark) / len(text), y0, x1, y1)
+        if not any(box.intersects(rect) for rect, *_ in marks):  # not already found raised
+            marks.append((box, mark, False, None))
 
     def word_at(point):
         for index, word in enumerate(words):
@@ -102,33 +141,32 @@ def analyse(page, body=None):
                 return index
         return None
 
-    def size_at(point):
-        return next((size for rect, size in spans if point in rect), body)
+    def size_at(word):
+        middle = pymupdf.Point((word[0] + word[2]) / 2, (word[1] + word[3]) / 2)
+        return next((size for rect, size in spans if middle in rect), body)
+
+    def text_below(word):
+        """Whether text at body size lies below a word, across it: a page's
+        notes come after its text."""
+        return any(
+            rect.y0 >= word[3] and rect.x0 <= word[2] and rect.x1 >= word[0] and has_letters and size >= SMALL_PRINT * body
+            for rect, size, has_letters in lines
+        )
 
     blocks = {}  # block number -> indexes of its words
     for index, word in enumerate(words):
         blocks.setdefault(word[5], []).append(index)
 
-    refs, notes, note_blocks = [], [], set()
-
-    def add_note(mark, box, indexes, prefix):
-        """A note made of the words at `indexes`; `prefix`: how much of the
-        first word is the marker."""
-        first = words[indexes[0]][4][prefix:]
-        text = " ".join(([first] if first else []) + [words[i][4] for i in indexes[1:]]).strip()
-        if text:
-            notes.append({"mark": mark, "box": box, "words": indexes, "text": text})
-            note_blocks.add(words[indexes[0]][5])
-
-    for rect, mark, raised in marks:
+    refs, starts = [], {}  # starts: block -> [(word index, mark, box, length of the mark in the word)]
+    for rect, mark, raised, rest in marks:
         index = word_at(rect.tl + (rect.br - rect.tl) * 0.5)
         if index is None:
             continue
         word, block = words[index][4], words[index][5]
         in_block = blocks[block]
-        if index == in_block[0] and word.startswith(mark):
-            if raised:  # starts its block: a note. An italic number there is more likely a page number.
-                add_note(mark, tuple(rect), in_block, len(mark))
+        if word.startswith(mark) and (index == in_block[0] or rest is not None and rest < SMALL_PRINT * body):
+            if raised:  # starts its block or a line of small print: a note. An italic number there is more likely a page number.
+                starts.setdefault(block, []).append((index, mark, tuple(rect), len(mark)))
             continue
         if word == mark and index > in_block[0]:  # "dog. 1": about the word before
             index -= 1
@@ -151,27 +189,44 @@ def analyse(page, body=None):
     # Notes in small print that start with a plain "2." rather than a raised
     # mark: at the start of any line, as one block can hold several notes.
     for block, indexes in blocks.items():
-        if block in note_blocks:
+        if block in starts:
             continue
-        starts = []  # (word index, match)
+        right = max(words[i][2] for i in indexes)
+        found = []
         for position, i in enumerate(indexes):
             word = words[i]
             plain = PLAIN_NOTE.match(word[4])
-            if not plain or (position and word[6] == words[indexes[position - 1]][6]):
-                continue  # not a number starting a line
-            if size_at(pymupdf.Point((word[0] + word[2]) / 2, (word[1] + word[3]) / 2)) >= 0.95 * body:
+            if not plain:
+                continue
+            if position:
+                previous = words[indexes[position - 1]]
+                if previous[6] == word[6]:
+                    continue  # not starting a line
+                if not ends_sentence(previous[4]) and previous[2] > right - body:
+                    continue  # the line before runs on to this one: "S." then "27."
+            line = [w for w in words if w[5:7] == word[5:7]]
+            if text_size([{"size": size_at(w), "text": w[4]} for w in line]) >= SMALL_PRINT * body or text_below(word):
                 continue
             mark = plain.group(1)
-            if starts and mark.isdigit() and starts[-1][1].group(1).isdigit():
-                if int(mark) != int(starts[-1][1].group(1)) + 1:
-                    continue  # numbers count up within a block: "12 vols." on a wrapped line is no note
-            starts.append((i, plain))
-        for number, (i, plain) in enumerate(starts):
-            end = indexes.index(starts[number + 1][0]) if number + 1 < len(starts) else len(indexes)
-            first = words[i]
+            if found and mark.isdigit() and found[-1][1].isdigit() and int(mark) != int(found[-1][1]) + 1:
+                continue  # numbers count up within a block: "12 vols." on a wrapped line is no note
             # The marker's share of the word's width: "11" of "11Ibid.,".
-            x1 = first[0] + (first[2] - first[0]) * plain.end() / len(first[4])
-            add_note(plain.group(1), (first[0], first[1], x1, first[3]), indexes[indexes.index(i) : end], plain.end())
+            x1 = word[0] + (word[2] - word[0]) * plain.end() / len(word[4])
+            found.append((i, mark, (word[0], word[1], x1, word[3]), plain.end()))
+        if found:
+            starts[block] = found
+
+    notes = []
+    for block, found in starts.items():
+        indexes = blocks[block]
+        found.sort()
+        for number, (i, mark, box, prefix) in enumerate(found):
+            end = indexes.index(found[number + 1][0]) if number + 1 < len(found) else len(indexes)
+            own = indexes[indexes.index(i) : end]
+            first = words[i][4][prefix:]
+            text = " ".join(([first] if first else []) + [words[j][4] for j in own[1:]]).strip()
+            if any(map(str.isalpha, text)):  # not "3 5 7 9 10 8 6 4 2", a printer's line
+                notes.append({"mark": mark, "box": box, "area": line_boxes([words[j] for j in own]), "text": text})
 
     turn = page.rotation_matrix
 
@@ -179,9 +234,8 @@ def analyse(page, body=None):
         return tuple(pymupdf.Rect(box) * turn)
 
     for note in notes:
-        block_box = line_boxes([words[i] for i in note.pop("words")])
         note["box"] = shown(note["box"])
-        note["area"] = [shown(box) for box in block_box]
+        note["area"] = [shown(box) for box in note["area"]]
         note["y"] = min(box[1] for box in note["area"])
     for ref in refs:
         ref["box"] = shown(ref["box"])

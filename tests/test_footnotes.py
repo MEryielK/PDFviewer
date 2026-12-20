@@ -164,8 +164,8 @@ def test_smaller_numbers_stuck_to_a_word(tmp_path):
     document = Document(str(tmp_path / "stuck.pdf"))
     found = document.footnotes(0)
     refs = {ref["mark"]: ref for ref in found["refs"]}
-    # "12" has a space before it and "123" is too long; a "2" on the line in H2O looks just like a marker.
-    assert set(refs) == {"11", "2"}
+    # "12" has a space before it, "123" is too long and the "2" of H2O follows a single letter.
+    assert set(refs) == {"11"}
     assert words_in(document, 0, refs["11"]["region"])[-1] == "pleasure.11"
     assert [(note["mark"], note["text"]) for note in found["notes"]] == [("11", "Ibid., p. 66.")]
     page, _, text = document.note_for(0, refs["11"])
@@ -238,3 +238,49 @@ def test_asterisks_at_the_text_size_are_markers(tmp_path):
     about = sorted((ref["mark"], " ".join(words_in(document, 0, ref["region"]))) for ref in refs)
     assert about == [("*", "sat*"), ("*", "stopped"), ("**", "It was warm.**")]  # "*slowly*" is emphasis
     assert {ref["mark"]: document.note_for(0, ref)[2] for ref in refs} == {"*": "Sat means rested.", "**": "Warm as toast."}
+
+
+def test_notes_sharing_a_block_lead_back_to_their_markers(tmp_path):
+    """Several notes with raised numbers in one paragraph of small print: each
+    note's number is the note's own, and leads back to its marker in the text."""
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_htmlbox(pymupdf.Rect(72, 72, 520, 300), BODY.format("The fox ran away<sup>1</sup> from the dog. It was fast.<sup>2</sup>"))
+    page.insert_htmlbox(pymupdf.Rect(72, 700, 520, 800), NOTE.format("<sup>1</sup> Away means far.<br><sup>2</sup> Fast as wind."))
+    pdf.save(tmp_path / "shared.pdf")
+    document = Document(str(tmp_path / "shared.pdf"))
+    found = document.footnotes(0)
+    assert {note["mark"]: note["text"] for note in found["notes"]} == {"1": "Away means far.", "2": "Fast as wind."}
+    assert sorted(ref["mark"] for ref in found["refs"]) == ["1", "2"]  # the notes' own numbers are not markers
+    for note in found["notes"]:
+        [ref] = [ref for ref in found["refs"] if ref["mark"] == note["mark"]]
+        page, boxes = document.ref_for(0, note)
+        assert page == 0 and ref["box"] in boxes
+
+
+def test_markers_at_the_text_size_and_numbers_that_are_none(tmp_path):
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_htmlbox(pymupdf.Rect(72, 40, 520, 60), NOTE.format("2 A Running Header"))
+    page.insert_htmlbox(pymupdf.Rect(72, 72, 520, 400), "".join([
+        BODY.format("It holds for a priori truths.1 Then more follows, see the remarks<sup>i</sup> below."),
+        BODY.format("The area is x<sup>2</sup> and half is <sup>1</sup>/2 of it."),
+        BODY.format("* * *"),
+        BODY.format("A new part begins here."),
+    ]))
+    page.insert_htmlbox(pymupdf.Rect(72, 620, 520, 800), "".join([
+        NOTE.format("3 5 7 9 10 8 6 4 2"),  # a printer's line
+        NOTE.format("155–60, 178–81 Begriffsschrift"),  # an index's page range
+        NOTE.format("1 Mill’s logic is discussed later."),
+        NOTE.format("<sup>i</sup> Vol. i. p. 729."),
+    ]))
+    pdf.save(tmp_path / "plain.pdf")
+    document = Document(str(tmp_path / "plain.pdf"))
+    found = document.footnotes(0)
+    refs = sorted((ref["mark"], words_in(document, 0, ref["region"])[-1]) for ref in found["refs"])
+    assert refs == [("1", "truths.1"), ("i", "remarksi")]
+    assert sorted((note["mark"], note["text"]) for note in found["notes"]) == [
+        ("1", "Mill’s logic is discussed later."), ("i", "Vol. i. p. 729."),
+    ]
+    for note in found["notes"]:
+        assert document.ref_for(0, note)[0] == 0
